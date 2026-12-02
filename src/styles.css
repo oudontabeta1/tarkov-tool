@@ -227,3 +227,49 @@ kbd { font: inherit; font-size: 11px; border: 1px solid var(--line); border-radi
 .pt-popup { display: grid; gap: 6px; min-width: 180px; color: #111; }
 .pt-popup button { color: #111; background: #eee; border-color: #999; }
 .map-btn.accent { border-color: var(--accent); color: var(--accent); }
+
+/* ---- v7: raid mode (list + map), objective progress ---- */
+.raid2 { display: flex; flex-direction: column; height: 100%; }
+.map-picker { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.map-picker button { padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.map-picker button.has { color: var(--text); }
+.map-picker button.active { border-color: var(--accent); color: var(--accent); background: #3a321a; }
+.map-picker .count { background: var(--accent); color: #17130a; border-radius: 9px; font-size: 11px; font-weight: 700; padding: 0 6px; line-height: 18px; }
+.raid-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 460px 1fr; }
+.raid-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.raid-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.raid-head { display: flex; align-items: center; gap: 6px; }
+.raid-head h3 { margin: 0; }
+.raid-finish { padding: 10px; border-top: 1px solid var(--line); background: var(--panel); }
+.raid-finish button { width: 100%; padding: 12px; font-size: 16px; }
+.raid-map { position: relative; min-height: 0; }
+.raid-map .map-canvas { position: absolute; inset: 0; height: auto; }
+.map-note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 500; background: #000c; padding: 6px 12px; border-radius: 8px; font-size: 13px; color: var(--muted); }
+.rcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.rcard.sel { box-shadow: inset 3px 0 var(--accent); }
+.rcard.checked { border-color: var(--good); background: #1a2a21; }
+.rcard-head { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.rcard-title { flex: 1; min-width: 0; font-weight: 700; font-size: 16px; }
+.rcard-head:hover .rcard-title { color: var(--accent); }
+.rcard .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.rcard .dot.none { background: none; border: 1px dashed var(--muted); }
+.rcard-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.finish-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; }
+.finish-check input { flex: none; width: 18px; height: 18px; }
+.raid2 details { margin-top: 4px; }
+
+.objectives.prog { list-style: none; padding-left: 0; margin: 8px 0; display: grid; gap: 6px; }
+.objectives.prog li { display: flex; align-items: flex-start; gap: 10px; margin: 0; }
+.obj-text { flex: 1; min-width: 0; padding-top: .3em; }
+.obj-text.clickable { cursor: pointer; }
+.obj-done .obj-text { color: var(--muted); text-decoration: line-through; text-decoration-color: #ffffff50; }
+.obj-check { flex: none; width: 2.2em; height: 2.2em; min-width: 32px; min-height: 32px; padding: 0; font-size: 1em; font-weight: 800; border-radius: 8px; }
+.obj-check.on { background: #2f6a47; border-color: var(--good); color: #fff; }
+.counter { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.counter button { width: 2.2em; height: 2.2em; min-width: 32px; min-height: 32px; padding: 0; font-size: 1.1em; font-weight: 800; border-radius: 8px; }
+.counter b { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent); }
+.obj-done .counter b { color: var(--good); }
+.chip.prog { color: var(--accent); border-color: #7a6a2b; }
+.pt-icon.focus span { transform: scale(1.35); border-color: var(--accent); }
+.hotkey-input { flex: 0 1 260px; cursor: pointer; text-align: center; font-weight: 700; }
+.hotkey-input:focus { border-color: var(--accent); outline: none; }

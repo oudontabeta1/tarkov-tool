@@ -72,7 +72,7 @@ pub struct PointStats {
     pub unmatched: Vec<String>,
 }
 
-fn pct_decode(s: &str) -> String {
+pub(crate) fn pct_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -137,7 +137,7 @@ pub fn parse_map_configs(json: &str) -> Vec<MapInfo> {
     out
 }
 
-fn map_name(id: &str) -> Option<&'static str> {
+pub(crate) fn map_name(id: &str) -> Option<&'static str> {
     GAME_MAPS.iter().find(|(i, _, _)| *i == id).map(|(_, n, _)| *n)
 }
 

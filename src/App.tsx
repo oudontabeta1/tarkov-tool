@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { DataContext, type DataCtx } from "./context";
+import { I18nContext, loadLang, makeI18n, saveLang, syncText, type Lang } from "./i18n";
 import type { ItemsTab, Loc, MapData, PageIssue, Status, SyncProgress, Tab, UserState, WikiData } from "./types";
 import Palette from "./components/Palette";
 import Tasks from "./pages/Tasks";
@@ -15,12 +16,30 @@ export interface Actions {
   deleteTag: (id: number) => Promise<void>;
   toggleTag: (taskId: string, tagId: number) => Promise<void>;
   finishRaid: (map: string, done: string[]) => Promise<void>;
+  setProgress: (taskId: string, key: string, count: number) => Promise<void>;
   openMap: (map: string) => void;
 }
 
-const TABS: [Tab, string][] = [["tasks", "タスク"], ["raid", "レイド"], ["map", "マップ"], ["items", "アイテム"], ["settings", "設定"]];
-const EMPTY_USER: UserState = { status: {}, tags: [], task_tags: {} };
-const START: Loc = { tab: "tasks", taskId: null, itemsTab: "ammo", itemQuery: "", map: "Customs", mapMode: "planned", mapTask: null };
+const TABS: [Tab, string, string][] = [
+  ["tasks", "タスク", "Tasks"], ["raid", "レイド", "Raid"], ["map", "マップ", "Map"], ["items", "アイテム", "Items"], ["settings", "設定", "Settings"],
+];
+const EMPTY_USER: UserState = { status: {}, tags: [], task_tags: {}, progress: {} };
+const DEFAULT_LOC: Loc = { tab: "tasks", taskId: null, itemsTab: "ammo", itemQuery: "", map: "Customs", mapMode: "planned", mapTask: null };
+const LAST_LOC_KEY = "lastLoc";
+
+/** Where the app was when it was last closed (tab, map, map mode). */
+function startLoc(): Loc {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_LOC_KEY) ?? "{}") as Partial<Loc>;
+    const tab = TABS.some(([k]) => k === v.tab) ? v.tab! : DEFAULT_LOC.tab;
+    const map = typeof v.map === "string" && v.map ? v.map : DEFAULT_LOC.map;
+    const mapMode = v.mapMode && v.mapMode !== "task" ? v.mapMode : DEFAULT_LOC.mapMode;
+    return { ...DEFAULT_LOC, tab, map, mapMode };
+  } catch {
+    return DEFAULT_LOC;
+  }
+}
+const START = startLoc();
 const NO_MAP_DATA: MapData = { maps: [], points: [], stats: null, last_error: null };
 
 export default function App() {
@@ -32,10 +51,20 @@ export default function App() {
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
+  const [lang, setLangState] = useState<Lang>(loadLang);
+  const setLang = useCallback((l: Lang) => {
+    saveLang(l);
+    setLangState(l);
+  }, []);
+  const i18n = useMemo(() => makeI18n(lang, data?.item_ja ?? {}), [lang, data]);
+  const { tr } = i18n;
 
   // ---- browser-like history (mouse side buttons, Alt+←/→) ----
   const [nav, setNav] = useState<{ stack: Loc[]; i: number }>({ stack: [START], i: 0 });
   const loc = nav.stack[nav.i];
+  useEffect(() => {
+    localStorage.setItem(LAST_LOC_KEY, JSON.stringify({ tab: loc.tab, map: loc.map, mapMode: loc.mapMode }));
+  }, [loc.tab, loc.map, loc.mapMode]);
   const go = useCallback((patch: Partial<Loc>) => {
     setNav((n) => {
       const cur = n.stack[n.i];
@@ -64,6 +93,10 @@ export default function App() {
       } else if (e.key === "/" && !typing) {
         e.preventDefault();
         setPalette(true);
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-5]$/.test(e.key)) {
+        // 1-5: switch tabs
+        e.preventDefault();
+        go({ tab: TABS[Number(e.key) - 1][0] });
       } else if ((e.altKey && e.key === "ArrowLeft") || e.key === "BrowserBack") {
         e.preventDefault();
         back();
@@ -79,7 +112,15 @@ export default function App() {
       for (const t of ["mousedown", "mouseup", "auxclick"] as const) window.removeEventListener(t, onMouse, opts);
       window.removeEventListener("keydown", onKey, opts);
     };
-  }, [back, forward]);
+  }, [back, forward, go]);
+
+  // global hotkey (registered in Rust) brought the window to the front: show the raid screen
+  useEffect(() => {
+    const un = api.onHotkeyShown(() => go({ tab: "raid" }));
+    return () => {
+      un.then((f) => f());
+    };
+  }, [go]);
 
   // ---- data ----
   const reloadUser = useCallback(async () => {
@@ -108,7 +149,7 @@ export default function App() {
       api.onSyncProgress(setProgress),
       api.onSyncFinished((r) => {
         setSyncing(false);
-        if (!r.ok) setError(`同期に失敗しました: ${r.error ?? "unknown"}`);
+        if (!r.ok) setError(`${loadLang() === "ja" ? "同期に失敗しました" : "Sync failed"}: ${r.error ?? "unknown"}`);
         reload();
       }),
     ];
@@ -160,8 +201,25 @@ export default function App() {
       await api.finishRaid(map, done);
       await reloadUser();
     },
+    setProgress: async (taskId, key, count) => {
+      setUser((u) => {
+        const cur = { ...(u.progress[taskId] ?? {}) };
+        if (count <= 0) delete cur[key];
+        else cur[key] = count;
+        const progress = { ...u.progress };
+        if (Object.keys(cur).length === 0) delete progress[taskId];
+        else progress[taskId] = cur;
+        return { ...u, progress };
+      });
+      try {
+        await api.setProgress(taskId, key, count);
+      } catch (e) {
+        setError(String(e));
+        reloadUser();
+      }
+    },
     openMap: (map) => {
-      api.openMap(map).catch((e) => setError(`マップを開けませんでした: ${e}`));
+      api.openMap(map).catch((e) => setError(`${tr("マップを開けませんでした", "Could not open the map")}: ${e}`));
     },
   };
 
@@ -170,7 +228,7 @@ export default function App() {
     for (const r of [...(data?.ammo ?? []), ...(data?.provisions ?? []), ...(data?.medical ?? [])]) {
       if (r.icon) nameIcon[r.name] = r.icon;
     }
-    return { files: data?.files ?? {}, traders: data?.traders ?? [], nameIcon };
+    return { files: data?.files ?? {}, traders: data?.traders ?? [], nameIcon, game: data?.game_objectives ?? {} };
   }, [data]);
 
   // which quests have map points (and on which maps)
@@ -184,40 +242,42 @@ export default function App() {
     return m;
   }, [mapData.points]);
   const showOnMap = useCallback(
-    (id: string) => go({ tab: "map", map: pointInfo[id]?.maps[0] ?? START.map, mapMode: "task", mapTask: id }),
-    [go, pointInfo],
+    (id: string) => go({ tab: "map", map: pointInfo[id]?.maps[0] ?? loc.map, mapMode: "task", mapTask: id }),
+    [go, pointInfo, loc.map],
   );
-  const showMap = useCallback((map: string) => go({ tab: "map", map, mapMode: "planned", mapTask: null }), [go]);
 
   const empty = data !== null && data.tasks.length === 0;
   const openTask = useCallback((id: string) => go({ tab: "tasks", taskId: id }), [go]);
   const openItem = useCallback((tab: ItemsTab, name: string) => go({ tab: "items", itemsTab: tab, itemQuery: name }), [go]);
 
   return (
+    <I18nContext.Provider value={i18n}>
     <DataContext.Provider value={ctx}>
       <div className="app">
         <header className="topbar">
           <h1>Tarkov Helper</h1>
           <div className="histbtns">
-            <button title="戻る (マウスの戻るボタン / Alt+←)" disabled={nav.i === 0} onClick={back}>◀</button>
-            <button title="進む (マウスの進むボタン / Alt+→)" disabled={nav.i >= nav.stack.length - 1} onClick={forward}>▶</button>
+            <button title={tr("戻る (マウスの戻るボタン / Alt+←)", "Back (mouse back button / Alt+←)")} disabled={nav.i === 0} onClick={back}>◀</button>
+            <button title={tr("進む (マウスの進むボタン / Alt+→)", "Forward (mouse forward button / Alt+→)")} disabled={nav.i >= nav.stack.length - 1} onClick={forward}>▶</button>
           </div>
           <nav>
-            {TABS.map(([k, label]) => (
-              <button key={k} className={loc.tab === k ? "active" : ""} onClick={() => go({ tab: k })}>
-                {label}
+            {TABS.map(([k, ja, en], i) => (
+              <button key={k} className={loc.tab === k ? "active" : ""} title={`${tr(ja, en)} (${tr("キー", "key")} ${i + 1})`} onClick={() => go({ tab: k })}>
+                {tr(ja, en)}
               </button>
             ))}
           </nav>
-          <button className="searchbtn" onClick={() => setPalette(true)}>🔍 検索 <kbd>Ctrl+K</kbd></button>
+          <button className="searchbtn" onClick={() => setPalette(true)}>🔍 {tr("検索", "Search")} <kbd>Ctrl+K</kbd></button>
           <div className="spacer" />
           {syncing && (
             <span className="sync-status">
-              {progress ? `${progress.phase}: ${progress.message}${progress.total ? ` (${progress.done}/${progress.total})` : ""}` : "同期を開始中…"}
+              {progress
+                ? `${syncText(progress.phase, lang)}: ${syncText(progress.message, lang)}${progress.total ? ` (${progress.done}/${progress.total})` : ""}`
+                : tr("同期を開始中…", "Starting sync…")}
             </span>
           )}
           <button className="primary" disabled={syncing} onClick={startSync}>
-            {syncing ? "同期中…" : "Wikiから同期"}
+            {syncing ? tr("同期中…", "Syncing…") : tr("Wikiから同期", "Sync from wiki")}
           </button>
         </header>
 
@@ -227,19 +287,33 @@ export default function App() {
           </div>
         )}
         {empty && !syncing && (
-          <div className="banner info">データがまだありません。「Wikiから同期」を押すと、タスク・弾薬・食料・医薬品とアイコンを取得します(初回は1〜2分かかります)。</div>
+          <div className="banner info">
+            {tr(
+              "データがまだありません。「Wikiから同期」を押すと、タスク・弾薬・食料・医薬品とアイコンを取得します(初回は1〜2分かかります)。",
+              "No data yet. Press “Sync from wiki” to download tasks, ammo, provisions, medical items and icons (the first sync takes 1–2 minutes).",
+            )}
+          </div>
         )}
 
         <main>
           {!data ? (
-            <p className="muted pad">読み込み中…</p>
+            <p className="muted pad">{tr("読み込み中…", "Loading…")}</p>
           ) : (
             <>
               <div className="page" hidden={loc.tab !== "tasks"}>
                 <Tasks tasks={data.tasks} user={user} actions={actions} selected={loc.taskId} onSelect={openTask} pointInfo={pointInfo} onShowOnMap={showOnMap} />
               </div>
               <div className="page" hidden={loc.tab !== "raid"}>
-                <Raid tasks={data.tasks} user={user} actions={actions} onOpen={openTask} pointInfo={pointInfo} onShowMap={showMap} />
+                <Raid
+                  tasks={data.tasks}
+                  user={user}
+                  mapData={mapData}
+                  actions={actions}
+                  map={loc.map}
+                  onMap={(map) => go({ map })}
+                  onOpen={openTask}
+                  active={loc.tab === "raid"}
+                />
               </div>
               {loc.tab === "map" && (
                 <div className="page">
@@ -260,7 +334,7 @@ export default function App() {
                 <Items data={data} tab={loc.itemsTab} onTab={(t) => go({ itemsTab: t })} seed={loc.itemQuery} />
               </div>
               <div className="page" hidden={loc.tab !== "settings"}>
-                <Settings data={data} mapData={mapData} issues={issues} syncing={syncing} progress={progress} onSync={startSync} />
+                <Settings lang={lang} onLang={setLang} data={data} mapData={mapData} issues={issues} syncing={syncing} progress={progress} onSync={startSync} />
               </div>
             </>
           )}
@@ -269,5 +343,6 @@ export default function App() {
         {palette && data && <Palette data={data} onTask={openTask} onItem={openItem} onClose={() => setPalette(false)} />}
       </div>
     </DataContext.Provider>
+    </I18nContext.Provider>
   );
 }

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useI18n } from "../i18n";
 
 export interface Col<T> {
   key: string;
@@ -20,6 +21,7 @@ export default function SortTable<T>({
   defaultSort?: { key: string; desc?: boolean };
 }) {
   const [sort, setSort] = useState(defaultSort ?? null);
+  const { tr } = useI18n();
 
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -66,7 +68,7 @@ export default function SortTable<T>({
           ))}
         </tbody>
       </table>
-      {sorted.length === 0 && <p className="muted pad">該当するデータがありません。</p>}
+      {sorted.length === 0 && <p className="muted pad">{tr("該当するデータがありません。", "No matching rows.")}</p>}
     </div>
   );
 }

@@ -120,6 +120,23 @@ export interface WikiData {
   /** icon file name -> thumbnail URL ("" = no such file on the wiki) */
   files: Record<string, string>;
   last_sync: number | null;
+  /** wiki quest id -> the game's objective list (tarkov.dev) */
+  game_objectives: Record<string, GameObjective[]>;
+  /** English item name -> Japanese name (only names that differ) */
+  item_ja: Record<string, string>;
+  item_names_error: string | null;
+}
+export interface GameObjective {
+  id: string;
+  kind: string;
+  kind_raw: string;
+  /** null = once */
+  count: number | null;
+  fir: boolean;
+  optional: boolean;
+  text_en: string;
+  text_ja: string;
+  maps: string[];
 }
 export type Status = "todo" | "planned" | "done";
 export interface Tag {
@@ -131,6 +148,8 @@ export interface UserState {
   status: Record<string, Status>;
   tags: Tag[];
   task_tags: Record<string, number[]>;
+  /** task id -> objective key (game objective id, or "w<index>") -> count done */
+  progress: Record<string, Record<string, number>>;
 }
 export interface PageIssue {
   title: string;

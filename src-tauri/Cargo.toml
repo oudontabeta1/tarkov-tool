@@ -14,3 +14,5 @@ percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tarkov-core = { path = "../core" }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-window-state = "2"

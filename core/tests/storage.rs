@@ -87,3 +87,51 @@ fn user_db_state_tags_and_raid() {
     db::delete_tag(&c, tag).unwrap();
     assert!(db::user_state(&c).unwrap().tags.is_empty());
 }
+
+#[test]
+fn user_db_objective_progress() {
+    let path = tmp("user_progress.db");
+    let c = db::open_user(&path).unwrap();
+    db::set_objective_progress(&c, "shortage", "5967530a86f77462ba22226b", 2).unwrap();
+    db::set_objective_progress(&c, "shortage", "w1", 1).unwrap();
+    db::set_objective_progress(&c, "shortage", "5967530a86f77462ba22226b", 3).unwrap(); // update
+    let st = db::user_state(&c).unwrap();
+    assert_eq!(st.progress["shortage"]["5967530a86f77462ba22226b"], 3);
+    assert_eq!(st.progress["shortage"]["w1"], 1);
+    db::set_objective_progress(&c, "shortage", "w1", 0).unwrap(); // clear
+    let st = db::user_state(&c).unwrap();
+    assert!(st.progress["shortage"].get("w1").is_none());
+    db::set_objective_progress(&c, "shortage", "5967530a86f77462ba22226b", 0).unwrap();
+    assert!(db::user_state(&c).unwrap().progress.get("shortage").is_none());
+}
+
+#[test]
+fn user_db_migrates_index_progress() {
+    let path = tmp("user_migrate.db");
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE objective_progress(task_id TEXT NOT NULL, idx INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(task_id, idx));
+             INSERT INTO objective_progress VALUES('debut', 0, 4);",
+        )
+        .unwrap();
+    }
+    let c = db::open_user(&path).unwrap();
+    assert_eq!(db::user_state(&c).unwrap().progress["debut"]["w0"], 4);
+    drop(c);
+    let c = db::open_user(&path).unwrap(); // second open: nothing left to migrate
+    assert_eq!(db::user_state(&c).unwrap().progress["debut"]["w0"], 4);
+}
+
+#[test]
+fn wiki_db_game_objectives_and_item_names() {
+    use tarkov_core::gamedata::GameObjective;
+    let path = tmp("wiki_game.db");
+    let c = db::open_wiki(&path).unwrap();
+    let mut m = std::collections::HashMap::new();
+    m.insert("debut".to_string(), vec![GameObjective { id: "o1".into(), kind: "kill".into(), count: Some(5), ..Default::default() }]);
+    db::replace_game_objectives(&c, &m).unwrap();
+    assert_eq!(db::all_game_objectives(&c).unwrap(), m);
+    db::replace_item_names_ja(&c, &[("Salewa first aid kit".into(), "Salewa 救急キット".into())]).unwrap();
+    assert_eq!(db::item_names_ja(&c).unwrap()["Salewa first aid kit"], "Salewa 救急キット");
+}

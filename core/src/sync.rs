@@ -4,6 +4,7 @@
 //! `lastrevid` (cheap `prop=info`, 50 titles/request) with what we stored and
 //! download + parse only pages that changed.
 use crate::db;
+use crate::gamedata;
 use crate::parsers::{items, quest};
 use crate::positions;
 use anyhow::{anyhow, Context, Result};
@@ -17,6 +18,10 @@ use std::time::Duration;
 
 const TASKS_URL: &str = "https://json.tarkov.dev/regular/tasks";
 const TASKS_EN_URL: &str = "https://json.tarkov.dev/regular/tasks_en";
+const TASKS_JA_URL: &str = "https://json.tarkov.dev/regular/tasks_ja";
+const ITEMS_URL: &str = "https://json.tarkov.dev/regular/items";
+const ITEMS_EN_URL: &str = "https://json.tarkov.dev/regular/items_en";
+const ITEMS_JA_URL: &str = "https://json.tarkov.dev/regular/items_ja";
 const MAPS_CONFIG_URL: &str = "https://raw.githubusercontent.com/the-hideout/tarkov-dev/main/src/data/maps.json";
 const API: &str = "https://escapefromtarkov.fandom.com/api.php";
 const BATCH: usize = 50;
@@ -286,7 +291,8 @@ fn lock(db: &Mutex<Connection>) -> Result<std::sync::MutexGuard<'_, Connection>>
     db.lock().map_err(|_| anyhow!("database lock poisoned"))
 }
 
-/// Quest positions (tarkov.dev JSON) + map display settings. Needs the quests to be in the DB already.
+/// Quest positions (tarkov.dev JSON), the game's objective lists (English / Japanese) and map
+/// display settings. Needs the quests to be in the DB already.
 async fn sync_positions(client: &Client, db: &Mutex<Connection>) -> Result<positions::PointStats> {
     let maps_json = client.get_text(MAPS_CONFIG_URL).await?;
     let tasks_json = client.get_text(TASKS_URL).await?;
@@ -300,11 +306,24 @@ async fn sync_positions(client: &Client, db: &Mutex<Connection>) -> Result<posit
         db::all_quests(&conn)?.into_iter().map(|q| q.id).collect()
     };
     let (points, stats) = positions::parse_task_points(&tasks_json, en_json.as_deref(), Some(&known))?;
+    let ja_json = client.get_text(TASKS_JA_URL).await.ok();
+    let objectives = gamedata::parse_game_objectives(&tasks_json, en_json.as_deref(), ja_json.as_deref(), Some(&known))?;
     let conn = lock(db)?;
+    db::replace_game_objectives(&conn, &objectives)?;
     db::replace_map_info(&conn, &infos)?;
     db::replace_task_points(&conn, &points)?;
     db::meta_set(&conn, "points_stats", &serde_json::to_string(&stats)?)?;
     Ok(stats)
+}
+
+/// Japanese item names (tarkov.dev JSON).
+async fn sync_item_names(client: &Client, db: &Mutex<Connection>) -> Result<usize> {
+    let items_json = client.get_text(ITEMS_URL).await?;
+    let en_json = client.get_text(ITEMS_EN_URL).await.ok();
+    let ja_json = client.get_text(ITEMS_JA_URL).await?;
+    let rows = gamedata::parse_item_names(&items_json, en_json.as_deref(), &ja_json)?;
+    db::replace_item_names_ja(&*lock(db)?, &rows)?;
+    Ok(rows.len())
 }
 
 /// Download only the pages whose revision changed since the last sync.
@@ -454,6 +473,12 @@ pub async fn run<P: Fn(Progress)>(wiki_db: &Path, contact: &str, progress: P) ->
         Err(e) => format!("{e:#}"),
     };
     db::meta_set(&*lock(&db)?, "points_last_error", &pos_error)?;
+    step("日本語名", "アイテムの日本語名を取得中");
+    let names_error = match sync_item_names(&client, &db).await {
+        Ok(_) => String::new(),
+        Err(e) => format!("{e:#}"),
+    };
+    db::meta_set(&*lock(&db)?, "item_names_last_error", &names_error)?;
 
     // 4b. icons for quest reward / required items that are not ammo, food or medicine
     let item_names: Vec<String> = {

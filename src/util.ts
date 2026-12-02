@@ -1,19 +1,13 @@
-import type { Quest, Status } from "./types";
+import type { Quest } from "./types";
 
 export const MAPS = [
   "Customs", "Factory", "Ground Zero", "Icebreaker", "Interchange", "Lighthouse", "Reserve",
   "Shoreline", "Streets of Tarkov", "Terminal", "The Lab", "The Labyrinth", "Woods",
 ];
 
-export const STATUS_LABEL: Record<Status, string> = { todo: "未着手", planned: "今やる", done: "完了" };
-
 /** Same rule as `wikitext::slug` in the Rust core, so wiki titles map to task ids. */
 export const slug = (s: string) =>
   s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
-
-export const KIND_LABEL: Record<string, string> = {
-  kill: "討伐", handover: "納品", find: "入手", extract: "脱出", place: "設置/マーク", gunsmith: "改造", other: "その他",
-};
 
 export function fmt(n: number | null | undefined, signed = false): string {
   if (n === null || n === undefined) return "–";
@@ -27,10 +21,6 @@ export function isLocked(q: Quest, done: (id: string) => boolean): boolean {
   const prevOk = prev.length === 0 || (q.previous_any ? prev.some(done) : prev.every(done));
   const reqOk = q.req_quests.map(slug).every(done);
   return !(prevOk && reqOk);
-}
-
-export function dateLabel(unix: number | null): string {
-  return unix ? new Date(unix * 1000).toLocaleString("ja-JP") : "未同期";
 }
 
 // ---------- wiki links ----------
