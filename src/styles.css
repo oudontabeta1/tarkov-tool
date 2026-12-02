@@ -1,28 +1,39 @@
-/* Bender: put the font files in public/fonts (see public/fonts/README.txt). Missing glyphs fall back to the system fonts. */
+/* UI font: Rajdhani (SIL OFL 1.1, bundled in public/fonts with its license).
+   Bender is used instead when it is installed on the PC; it is not bundled (no redistribution license).
+   Missing glyphs (Japanese etc.) fall back to the system fonts. */
+@font-face {
+  font-family: "Rajdhani";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/Rajdhani-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Rajdhani";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/Rajdhani-Bold.ttf") format("truetype");
+}
 @font-face {
   font-family: "Bender";
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  src: local("Bender"), local("Bender Regular"),
-    url("/fonts/Bender.woff2") format("woff2"), url("/fonts/Bender-Regular.woff2") format("woff2"),
-    url("/fonts/Bender.otf") format("opentype"), url("/fonts/Bender-Regular.otf") format("opentype"),
-    url("/fonts/Bender.ttf") format("truetype"), url("/fonts/Bender-Regular.ttf") format("truetype");
+  src: local("Bender"), local("Bender Regular");
 }
 @font-face {
   font-family: "Bender";
   font-weight: 700;
   font-style: normal;
   font-display: swap;
-  src: local("Bender Bold"),
-    url("/fonts/Bender-Bold.woff2") format("woff2"), url("/fonts/Bender-Bold.otf") format("opentype"),
-    url("/fonts/Bender-Bold.ttf") format("truetype");
+  src: local("Bender Bold");
 }
 :root {
   color-scheme: dark;
   --bg: #14161a; --panel: #1b1e24; --panel2: #232731; --line: #2e3340; --text: #e3e6ec; --muted: #8b93a3;
   --accent: #c9a227; --good: #6fd18f; --bad: #ff7a7a; --blue: #8aa4ff;
-  --font: "Bender", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", Meiryo, system-ui, sans-serif;
+  --font: "Bender", "Rajdhani", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", Meiryo, system-ui, sans-serif;
   font-family: var(--font);
   font-size: 15px;
 }

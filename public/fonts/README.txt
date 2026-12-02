@@ -1,13 +1,14 @@
-Bender フォントの置き場所
-=========================
+UIフォントについて
+==================
 
-1. https://www.cufonfonts.com/font/bender からフォントをダウンロードして展開します
-   (ライセンスは配布ページで確認してください。このアプリには同梱していません)
-2. 次のファイル名のいずれかで、このフォルダに置きます
-     Bender.ttf  /  Bender.otf  /  Bender.woff2        (通常の太さ)
-     Bender-Regular.ttf / .otf / .woff2                (同上)
-     Bender-Bold.ttf / .otf / .woff2                   (太字。無ければ通常の太さを使います)
-3. アプリを再起動します(npm run tauri dev を再実行)
+同梱フォント: Rajdhani(Regular / Bold)
+  作者: Indian Type Foundry
+  ライセンス: SIL Open Font License 1.1(全文は OFL-Rajdhani.txt)
+  入手元: https://github.com/google/fonts/tree/main/ofl/rajdhani
 
-PCにBenderをインストール済みの場合は、ファイルを置かなくても使われます。
-Benderに無い文字(日本語など)は、自動的にシステムのフォントで表示されます。
+Bender について
+  ゲーム内で使われている Bender は、再配布の許可を確認できないため同梱していません。
+  PCに Bender をインストールしている場合は、自動的に Bender で表示されます
+  (インストールの際は、入手先のライセンスを各自で確認してください)。
+
+日本語など、これらのフォントに無い文字は、システムのフォントで表示されます。

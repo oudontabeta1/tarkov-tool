@@ -225,8 +225,8 @@ export default function Settings({
       <h3>{tr("ライセンス・出典", "License and sources")}</h3>
       <p className="small">
         {tr(
-          "タスク・アイテムのデータは「Escape from Tarkov Wiki」(escapefromtarkov.fandom.com)の内容を元にしており、Creative Commons Attribution-ShareAlike (CC BY-SA) のもとで提供されています。目標の文章・アイテムの日本語名・地点データは tarkov.dev のデータを使用しています。非公式のファンツールで、Battlestate Games とは関係ありません。",
-          "Task and item data is based on the Escape from Tarkov Wiki (escapefromtarkov.fandom.com), available under Creative Commons Attribution-ShareAlike (CC BY-SA). Objective text, Japanese item names and positions come from tarkov.dev. Unofficial fan tool, not affiliated with Battlestate Games.",
+          "タスク・アイテムのデータは「Escape from Tarkov Wiki」(escapefromtarkov.fandom.com)の内容を元にしており、Creative Commons Attribution-ShareAlike (CC BY-SA) のもとで提供されています。目標の文章・アイテムの日本語名・地点データは tarkov.dev のデータを使用しています。UIフォントは Rajdhani(Indian Type Foundry、SIL Open Font License 1.1)です。非公式のファンツールで、Battlestate Games とは関係ありません。",
+          "Task and item data is based on the Escape from Tarkov Wiki (escapefromtarkov.fandom.com), available under Creative Commons Attribution-ShareAlike (CC BY-SA). Objective text, Japanese item names and positions come from tarkov.dev. UI font: Rajdhani (Indian Type Foundry, SIL Open Font License 1.1). Unofficial fan tool, not affiliated with Battlestate Games.",
         )}
       </p>
     </div>

@@ -13,11 +13,12 @@ Escape from Tarkov のサポート用デスクトップアプリ(Tauri 2 + React
 | アイテム | アイコン付き。弾薬(口径別、列ごとにソート、使える武器、武器名から使える弾薬を逆引き)、食料・飲料、医薬品・注射 |
 | 設定 | **言語(日本語 / English)**、Wikiとの同期、ホットキーの変更、連絡先(User-Agent用)、取得に問題があったページ、ライセンス表記 |
 
-## フォント(Bender)
+## フォント
 
-UIのフォントは [Bender](https://www.cufonfonts.com/font/bender) を指定しています(ライセンスの都合で同梱していません)。
-ダウンロードしたファイルを `public/fonts/` に置いてください(ファイル名などは `public/fonts/README.txt` を参照)。
-PCにインストール済みならそのまま使われ、Benderに無い文字(日本語など)はシステムのフォントで表示されます。
+UIのフォントは、[Rajdhani](https://github.com/google/fonts/tree/main/ofl/rajdhani)(Indian Type Foundry、SIL Open Font License 1.1)を同梱しています。ライセンス全文は `public/fonts/OFL-Rajdhani.txt` にあります。
+
+- ゲーム内で使われている **Bender** は、再配布の許可を確認できないため同梱していません。PCに Bender をインストールしている場合は、自動的に Bender で表示されます(入手先のライセンスは各自で確認してください)
+- 日本語など、フォントに無い文字はシステムのフォントで表示されます
 
 ## 操作
 
@@ -123,3 +124,4 @@ Wikiのインタラクティブマップには、タスク単位の座標が入�
 
 - 非公式のファンツールで、Battlestate Games とは関係ありません
 - Wikiの内容は CC BY-SA のもとで提供されています。再配布する場合は表記を残してください
+- 同梱フォント Rajdhani は SIL Open Font License 1.1 です。再配布する場合は `public/fonts/OFL-Rajdhani.txt` を一緒に含めてください
