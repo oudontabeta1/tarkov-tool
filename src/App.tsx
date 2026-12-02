@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { DataContext, type DataCtx } from "./context";
-import { I18nContext, loadLang, makeI18n, saveLang, syncText, type Lang } from "./i18n";
+import { I18nContext, loadLang, makeI18n, relativeTime, saveLang, syncText, type Lang } from "./i18n";
 import type { ItemsTab, Loc, MapData, PageIssue, Status, SyncProgress, Tab, UserState, WikiData } from "./types";
 import Palette from "./components/Palette";
+import { ToastProvider, useToast, type ToastInput } from "./components/Toast";
 import Tasks from "./pages/Tasks";
 import Raid from "./pages/Raid";
-import MapView from "./pages/MapView";
 import Items from "./pages/Items";
 import Settings from "./pages/Settings";
 
@@ -21,17 +21,30 @@ export interface Actions {
 }
 
 const TABS: [Tab, string, string][] = [
-  ["tasks", "タスク", "Tasks"], ["raid", "レイド", "Raid"], ["map", "マップ", "Map"], ["items", "アイテム", "Items"], ["settings", "設定", "Settings"],
+  ["tasks", "タスク", "Tasks"], ["raid", "レイド・地図", "Raid & map"], ["items", "アイテム", "Items"], ["settings", "設定", "Settings"],
 ];
 const EMPTY_USER: UserState = { status: {}, tags: [], task_tags: {}, progress: {} };
 const DEFAULT_LOC: Loc = { tab: "tasks", taskId: null, itemsTab: "ammo", itemQuery: "", map: "Customs", mapMode: "planned", mapTask: null };
 const LAST_LOC_KEY = "lastLoc";
 
+/** Turns queued notices into toasts (App itself sits outside the ToastProvider). */
+function NoticeBridge({ notices, onDrained }: { notices: ToastInput[]; onDrained: () => void }) {
+  const { show } = useToast();
+  useEffect(() => {
+    if (notices.length === 0) return;
+    notices.forEach(show);
+    onDrained();
+  }, [notices, show, onDrained]);
+  return null;
+}
+
 /** Where the app was when it was last closed (tab, map, map mode). */
 function startLoc(): Loc {
   try {
-    const v = JSON.parse(localStorage.getItem(LAST_LOC_KEY) ?? "{}") as Partial<Loc>;
-    const tab = TABS.some(([k]) => k === v.tab) ? v.tab! : DEFAULT_LOC.tab;
+    const v = JSON.parse(localStorage.getItem(LAST_LOC_KEY) ?? "{}") as Partial<Omit<Loc, "tab">> & { tab?: string };
+    // the old "map" tab is part of the raid screen now
+    const saved = v.tab === "map" ? "raid" : v.tab;
+    const tab = TABS.find(([k]) => k === saved)?.[0] ?? DEFAULT_LOC.tab;
     const map = typeof v.map === "string" && v.map ? v.map : DEFAULT_LOC.map;
     const mapMode = v.mapMode && v.mapMode !== "task" ? v.mapMode : DEFAULT_LOC.mapMode;
     return { ...DEFAULT_LOC, tab, map, mapMode };
@@ -49,7 +62,10 @@ export default function App() {
   const [mapData, setMapData] = useState<MapData>(NO_MAP_DATA);
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [notices, setNotices] = useState<ToastInput[]>([]);
+  const notify = useCallback((t: ToastInput) => setNotices((n) => [...n, t]), []);
+  const setError = useCallback((text: string) => notify({ text, kind: "error" }), [notify]);
+  const drained = useCallback(() => setNotices([]), []);
   const [palette, setPalette] = useState(false);
   const [lang, setLangState] = useState<Lang>(loadLang);
   const setLang = useCallback((l: Lang) => {
@@ -58,6 +74,8 @@ export default function App() {
   }, []);
   const i18n = useMemo(() => makeI18n(lang, data?.item_ja ?? {}), [lang, data]);
   const { tr } = i18n;
+  const trRef = useRef(tr);
+  trRef.current = tr;
 
   // ---- browser-like history (mouse side buttons, Alt+←/→) ----
   const [nav, setNav] = useState<{ stack: Loc[]; i: number }>({ stack: [START], i: 0 });
@@ -93,8 +111,8 @@ export default function App() {
       } else if (e.key === "/" && !typing) {
         e.preventDefault();
         setPalette(true);
-      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-5]$/.test(e.key)) {
-        // 1-5: switch tabs
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key) && Number(e.key) <= TABS.length) {
+        // 1-4: switch tabs
         e.preventDefault();
         go({ tab: TABS[Number(e.key) - 1][0] });
       } else if ((e.altKey && e.key === "ArrowLeft") || e.key === "BrowserBack") {
@@ -129,7 +147,7 @@ export default function App() {
     } catch (e) {
       setError(String(e));
     }
-  }, []);
+  }, [setError]);
 
   const reload = useCallback(async () => {
     try {
@@ -141,7 +159,7 @@ export default function App() {
     } catch (e) {
       setError(String(e));
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     reload();
@@ -149,17 +167,18 @@ export default function App() {
       api.onSyncProgress(setProgress),
       api.onSyncFinished((r) => {
         setSyncing(false);
-        if (!r.ok) setError(`${loadLang() === "ja" ? "同期に失敗しました" : "Sync failed"}: ${r.error ?? "unknown"}`);
+        const t = trRef.current;
+        if (r.ok) notify({ text: t("同期が完了しました", "Sync finished") });
+        else setError(`${t("同期に失敗しました", "Sync failed")}: ${r.error ?? "unknown"}`);
         reload();
       }),
     ];
     return () => {
       subs.forEach((p) => p.then((un) => un()));
     };
-  }, [reload]);
+  }, [reload, notify, setError]);
 
   const startSync = useCallback(async () => {
-    setError(null);
     setSyncing(true);
     setProgress(null);
     try {
@@ -168,7 +187,7 @@ export default function App() {
       setSyncing(false);
       setError(String(e));
     }
-  }, []);
+  }, [setError]);
 
   const actions: Actions = {
     setStatus: async (id, s) => {
@@ -242,7 +261,7 @@ export default function App() {
     return m;
   }, [mapData.points]);
   const showOnMap = useCallback(
-    (id: string) => go({ tab: "map", map: pointInfo[id]?.maps[0] ?? loc.map, mapMode: "task", mapTask: id }),
+    (id: string) => go({ tab: "raid", map: pointInfo[id]?.maps[0] ?? loc.map, mapMode: "task", mapTask: id }),
     [go, pointInfo, loc.map],
   );
 
@@ -252,6 +271,8 @@ export default function App() {
 
   return (
     <I18nContext.Provider value={i18n}>
+    <ToastProvider>
+    <NoticeBridge notices={notices} onDrained={drained} />
     <DataContext.Provider value={ctx}>
       <div className="app">
         <header className="topbar">
@@ -269,29 +290,26 @@ export default function App() {
           </nav>
           <button className="searchbtn" onClick={() => setPalette(true)}>🔍 {tr("検索", "Search")} <kbd>Ctrl+K</kbd></button>
           <div className="spacer" />
-          {syncing && (
-            <span className="sync-status">
-              {progress
-                ? `${syncText(progress.phase, lang)}: ${syncText(progress.message, lang)}${progress.total ? ` (${progress.done}/${progress.total})` : ""}`
-                : tr("同期を開始中…", "Starting sync…")}
-            </span>
-          )}
-          <button className="primary" disabled={syncing} onClick={startSync}>
-            {syncing ? tr("同期中…", "Syncing…") : tr("Wikiから同期", "Sync from wiki")}
+          <button
+            className={`sync-chip ${syncing ? "busy" : ""}`}
+            title={tr("同期の状態(クリックで設定画面へ)", "Sync status (click for Settings)")}
+            onClick={() => go({ tab: "settings" })}
+          >
+            {syncing
+              ? progress
+                ? `⟳ ${syncText(progress.phase, lang)}${progress.total ? ` ${progress.done}/${progress.total}` : ""}`
+                : `⟳ ${tr("同期を開始中…", "Starting sync…")}`
+              : `${tr("最終同期", "Synced")}: ${relativeTime(data?.last_sync ?? null, lang)}`}
           </button>
         </header>
 
-        {error && (
-          <div className="banner error" onClick={() => setError(null)}>
-            {error}
-          </div>
-        )}
         {empty && !syncing && (
           <div className="banner info">
             {tr(
               "データがまだありません。「Wikiから同期」を押すと、タスク・弾薬・食料・医薬品とアイコンを取得します(初回は1〜2分かかります)。",
               "No data yet. Press “Sync from wiki” to download tasks, ammo, provisions, medical items and icons (the first sync takes 1–2 minutes).",
             )}
+            <button className="primary" onClick={startSync}>{tr("Wikiから同期", "Sync from wiki")}</button>
           </div>
         )}
 
@@ -310,31 +328,18 @@ export default function App() {
                   mapData={mapData}
                   actions={actions}
                   map={loc.map}
-                  onMap={(map) => go({ map })}
+                  mode={loc.mapMode}
+                  focus={loc.mapTask}
+                  onChange={go}
                   onOpen={openTask}
                   active={loc.tab === "raid"}
                 />
               </div>
-              {loc.tab === "map" && (
-                <div className="page">
-                  <MapView
-                    tasks={data.tasks}
-                    user={user}
-                    mapData={mapData}
-                    actions={actions}
-                    map={loc.map}
-                    mode={loc.mapMode}
-                    focus={loc.mapTask}
-                    onChange={(patch) => go(patch)}
-                    onOpenTask={openTask}
-                  />
-                </div>
-              )}
               <div className="page" hidden={loc.tab !== "items"}>
                 <Items data={data} tab={loc.itemsTab} onTab={(t) => go({ itemsTab: t })} seed={loc.itemQuery} />
               </div>
               <div className="page" hidden={loc.tab !== "settings"}>
-                <Settings lang={lang} onLang={setLang} data={data} mapData={mapData} issues={issues} syncing={syncing} progress={progress} onSync={startSync} />
+                <Settings lang={lang} onLang={setLang} user={user} actions={actions} data={data} mapData={mapData} issues={issues} syncing={syncing} progress={progress} onSync={startSync} />
               </div>
             </>
           )}
@@ -343,6 +348,7 @@ export default function App() {
         {palette && data && <Palette data={data} onTask={openTask} onItem={openItem} onClose={() => setPalette(false)} />}
       </div>
     </DataContext.Provider>
+    </ToastProvider>
     </I18nContext.Provider>
   );
 }

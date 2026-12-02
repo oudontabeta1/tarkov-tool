@@ -10,6 +10,15 @@ import { progressOf, useObjectives } from "../objectives";
 import { MAPS, fmt, isLocked, slug, taskScore, wikiUrl } from "../util";
 
 type StatusFilter = "all" | "open" | Status | "locked";
+/** [filter, ja, en, tooltip] */
+const STATUS_FILTERS: [StatusFilter, string, string, [string, string]?][] = [
+  ["open", "進行可能", "Available", ["未完了で、前提タスクが終わっているもの", "Not done, prerequisites done"]],
+  ["planned", "今やる", "Active"],
+  ["todo", "未着手", "To do"],
+  ["done", "完了", "Done"],
+  ["locked", "未解放", "Locked", ["前提タスクが終わっていないもの", "Prerequisites not done"]],
+  ["all", "すべて", "All"],
+];
 const TAG_COLORS = ["#8aa4ff", "#ffb454", "#7ad6a0", "#ff7a90", "#c792ea", "#5ccfe6"];
 
 interface Props {
@@ -71,12 +80,19 @@ export default function Tasks({ tasks, user, actions, selected, onSelect, pointI
     <div className="split">
       <section className="list-pane">
         <div className="filters">
-          <input placeholder={tr("検索(例: bgc → Background Check / 目標やアイテムの日本語名でもOK)", "Search (e.g. bgc → Background Check)")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input placeholder={tr("検索", "Search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="seg" role="radiogroup">
+            {STATUS_FILTERS.map(([k, ja, en, tip]) => (
+              <button key={k} className={status === k ? "on" : ""} title={tip ? tr(tip[0], tip[1]) : undefined} onClick={() => setStatus(k)}>
+                {tr(ja, en)}
+              </button>
+            ))}
+          </div>
           <div className="trader-chips">
-            <button className={`tchip ${trader === "" ? "on" : ""}`} onClick={() => setTrader("")}>{tr("全員", "All")}</button>
+            <button className={`tchip all ${trader === "" ? "on" : ""}`} onClick={() => setTrader("")}>{tr("全員", "All")}</button>
             {traders.map((t) => (
               <button key={t} className={`tchip ${trader === t ? "on" : ""}`} title={t} onClick={() => setTrader(trader === t ? "" : t)}>
-                <TraderAvatar name={t} size={44} />
+                <TraderAvatar name={t} size={30} />
               </button>
             ))}
           </div>
@@ -90,14 +106,6 @@ export default function Tasks({ tasks, user, actions, selected, onSelect, pointI
               {user.tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </div>
-          <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}>
-            <option value="open">{tr("進行可能(未完了・解放済み)", "Available (not done, unlocked)")}</option>
-            <option value="planned">{statusLabel("planned", lang)}</option>
-            <option value="todo">{statusLabel("todo", lang)}</option>
-            <option value="done">{statusLabel("done", lang)}</option>
-            <option value="locked">{tr("未解放(前提未完了)", "Locked (prerequisites not done)")}</option>
-            <option value="all">{tr("すべて", "All")}</option>
-          </select>
           <div className="muted small">
             {tr(`${list.length} 件表示 / 全 ${tasks.length} 件(完了 ${doneCount})`, `Showing ${list.length} of ${tasks.length} (${doneCount} done)`)}
           </div>
@@ -214,13 +222,9 @@ function Detail({
 
   return (
     <div className="detail" style={{ ["--ds" as string]: scale }}>
-      <div className="scale-ctl" title={tr("詳細の文字サイズ", "Text size")}>
-        <button className="small-btn" onClick={() => setScale(scale - 0.1)}>A−</button>
-        <button className="small-btn" onClick={() => setScale(scale + 0.1)}>A+</button>
-      </div>
       <div className="detail-head">
         <TraderAvatar name={q.trader} size={80} />
-        <div>
+        <div className="detail-title">
           <h2>{q.title}</h2>
           <div className="meta-line">
             <span>{q.trader}</span>
@@ -229,32 +233,15 @@ function Detail({
             {q.kappa && <span>Kappa: {q.kappa}</span>}
           </div>
         </div>
-      </div>
-
-      <div className="wiki-url">
-        <span className="muted small">Wiki</span>
-        <button className="link url" title={tr("ブラウザで開く", "Open in browser")} onClick={() => openUrl(url).catch(() => {})}>{url}</button>
-        <button className="small-btn" onClick={copy}>{copied ? tr("コピーしました", "Copied") : tr("コピー", "Copy")}</button>
-      </div>
-
-      {points && (
-        <div className="map-buttons">
-          <span className="muted small">{tr("地点", "Points")}</span>
-          <button className="map-btn accent" onClick={() => onShowOnMap(q.id)} title={tr("このタスクの地点を地図に表示", "Show this task's points on the map")}>
-            📍 {tr(`地図で見る(${points.count}件 / ${points.maps.join("、")})`, `Show on map (${points.count} / ${points.maps.join(", ")})`)}
-          </button>
+        <div className="detail-tools">
+          <button className="small-btn" title={url} onClick={() => openUrl(url).catch(() => {})}>Wiki ↗</button>
+          <button className="small-btn" title={url} onClick={copy}>{copied ? tr("コピーしました", "Copied") : tr("URLをコピー", "Copy URL")}</button>
+          <span className="scale-ctl" title={tr("詳細の文字サイズ", "Text size")}>
+            <button className="small-btn" onClick={() => setScale(scale - 0.1)}>A−</button>
+            <button className="small-btn" onClick={() => setScale(scale + 0.1)}>A+</button>
+          </span>
         </div>
-      )}
-      {q.maps.length > 0 && (
-        <div className="map-buttons">
-          <span className="muted small">{tr("マップ", "Maps")}</span>
-          {q.maps.map((m) => (
-            <button key={m} className="map-btn" onClick={() => actions.openMap(m)} title={tr("Wikiのインタラクティブマップを別ウィンドウで開く", "Open the wiki's interactive map in a new window")}>
-              🗺 {m}
-            </button>
-          ))}
-        </div>
-      )}
+      </div>
 
       <div className="status-buttons">
         {(["todo", "planned", "done"] as Status[]).map((s) => (
@@ -264,51 +251,23 @@ function Detail({
         ))}
       </div>
 
-      <div className="tag-box">
-        {user.tags.map((g: Tag) => {
-          const on = (user.task_tags[q.id] ?? []).includes(g.id);
-          return (
-            <span key={g.id} className="tag-toggle">
-              <button className={`chip tagbtn ${on ? "on" : ""}`} style={{ borderColor: g.color, color: on ? "#111" : g.color, background: on ? g.color : "transparent" }} onClick={() => actions.toggleTag(q.id, g.id)}>
-                {g.name}
-              </button>
-              <button className="x" title={tr("タグを削除", "Delete tag")} onClick={() => confirm(tr(`タグ「${g.name}」を削除しますか?`, `Delete the tag “${g.name}”?`)) && actions.deleteTag(g.id)}>×</button>
-            </span>
-          );
-        })}
-        <input
-          className="tag-input"
-          placeholder={tr("+ 新しいタグ", "+ New tag")}
-          value={newTag}
-          onChange={(e) => setNewTag(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && newTag.trim()) {
-              actions.createTag(newTag, TAG_COLORS[user.tags.length % TAG_COLORS.length]);
-              setNewTag("");
-            }
-          }}
-        />
-      </div>
-
-      {(q.previous.length > 0 || q.previous_see_requirements || q.req_text.length > 0) && (
-        <>
-          <h3>{tr("前提条件", "Requirements")}</h3>
-          {q.previous.length > 0 && (
-            <p className="inline-links">
-              {tr("前提タスク", "Previous")}{q.previous_any ? tr("(いずれか)", " (any of)") : ""}: {q.previous.map(link)}
-            </p>
-          )}
-          {q.req_text.length > 0 && (
-            <ul className="plain">
-              {q.req_text.map((t, i) => <li key={i}>{t}</li>)}
-            </ul>
-          )}
-          {q.req_quests.length > 0 && <p className="inline-links">{tr("必要タスク", "Required tasks")}: {q.req_quests.map(link)}</p>}
-        </>
-      )}
-
       <h3>{tr("目標", "Objectives")}</h3>
       <ObjectiveList objs={objs} counts={user.progress[q.id]} onSet={(k, n) => actions.setProgress(q.id, k, n)} showMaps />
+
+      {(points || q.maps.length > 0) && (
+        <div className="map-buttons">
+          {points && (
+            <button className="map-btn accent" onClick={() => onShowOnMap(q.id)} title={tr("このタスクの地点を地図に表示", "Show this task's points on the map")}>
+              📍 {tr(`地図で見る(${points.count}件)`, `Show on map (${points.count})`)}
+            </button>
+          )}
+          {q.maps.map((m) => (
+            <button key={m} className="map-btn" onClick={() => actions.openMap(m)} title={tr("Wikiのインタラクティブマップを別ウィンドウで開く", "Open the wiki's interactive map in a new window")}>
+              🗺 {m}
+            </button>
+          ))}
+        </div>
+      )}
 
       {q.quest_items.length > 0 && (
         <>
@@ -345,8 +304,55 @@ function Detail({
         {q.rewards.other.map((r, i) => <li key={`o${i}`} className="plain-reward"><span>{r}</span></li>)}
       </ul>
 
-      {q.leads_to.length > 0 && <p className="inline-links">{tr("次のタスク", "Leads to")}: {q.leads_to.map(link)}</p>}
-      <p className="muted small">
+      {(q.previous.length > 0 || q.req_text.length > 0 || q.req_quests.length > 0 || q.leads_to.length > 0) && (
+        <>
+          <h3>{tr("前提条件・次のタスク", "Requirements & next")}</h3>
+          {q.previous.length > 0 && (
+            <p className="inline-links">
+              {tr("前提タスク", "Previous")}{q.previous_any ? tr("(いずれか)", " (any of)") : ""}: {q.previous.map(link)}
+            </p>
+          )}
+          {q.req_text.length > 0 && (
+            <ul className="plain">
+              {q.req_text.map((t, i) => <li key={i}>{t}</li>)}
+            </ul>
+          )}
+          {q.req_quests.length > 0 && <p className="inline-links">{tr("必要タスク", "Required tasks")}: {q.req_quests.map(link)}</p>}
+          {q.leads_to.length > 0 && <p className="inline-links">{tr("次のタスク", "Leads to")}: {q.leads_to.map(link)}</p>}
+        </>
+      )}
+
+      <h3>{tr("タグ", "Tags")}</h3>
+      <div className="tag-box">
+        {user.tags.map((g: Tag) => {
+          const on = (user.task_tags[q.id] ?? []).includes(g.id);
+          return (
+            <button
+              key={g.id}
+              className={`chip tagbtn ${on ? "on" : ""}`}
+              style={{ borderColor: g.color, color: on ? "#111" : g.color, background: on ? g.color : "transparent" }}
+              onClick={() => actions.toggleTag(q.id, g.id)}
+            >
+              {g.name}
+            </button>
+          );
+        })}
+        <input
+          className="tag-input"
+          placeholder={tr("+ 新しいタグ", "+ New tag")}
+          value={newTag}
+          onChange={(e) => setNewTag(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && newTag.trim()) {
+              actions.createTag(newTag, TAG_COLORS[user.tags.length % TAG_COLORS.length]);
+              setNewTag("");
+            }
+          }}
+        />
+        <span className="muted small">{tr("タグの削除は設定画面から", "Delete tags in Settings")}</span>
+      </div>
+
+      <p className="muted small source">
         {tr(`出典: Escape from Tarkov Wiki「${q.title}」(CC BY-SA)`, `Source: Escape from Tarkov Wiki “${q.title}” (CC BY-SA)`)}
         {objs.length > 0 && !objs[0].key.startsWith("w") ? tr(" / 目標: tarkov.dev", " / objectives: tarkov.dev") : ""}
       </p>

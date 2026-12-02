@@ -66,6 +66,19 @@ export function dateLabel(unix: number | null, lang: Lang): string {
   return new Date(unix * 1000).toLocaleString(lang === "ja" ? "ja-JP" : "en-US");
 }
 
+/** "3日前" / "3 days ago" */
+export function relativeTime(unix: number | null, lang: Lang): string {
+  if (!unix) return lang === "ja" ? "未同期" : "never";
+  const s = Math.max(0, Date.now() / 1000 - unix);
+  const [n, ja, en] =
+    s < 60 ? [0, "たった今", "just now"]
+    : s < 3600 ? [Math.floor(s / 60), "分前", "min ago"]
+    : s < 86400 ? [Math.floor(s / 3600), "時間前", "h ago"]
+    : [Math.floor(s / 86400), "日前", "d ago"];
+  if (n === 0) return lang === "ja" ? ja : en;
+  return lang === "ja" ? `${n}${ja}` : `${n} ${en}`;
+}
+
 /** The sync runs in Rust and reports its steps in Japanese; translate the known ones. */
 const SYNC_TEXT: Record<string, string> = {
   索引: "Index",

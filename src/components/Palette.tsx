@@ -66,7 +66,7 @@ export default function Palette({
         <input
           ref={input}
           value={q}
-          placeholder={tr("タスク・アイテムを検索(例: bgc → Background Check / salewa / prapor)", "Search tasks and items (e.g. bgc → Background Check / salewa / prapor)")}
+          placeholder={tr("タスク・アイテムを検索", "Search tasks and items")}
           onChange={(e) => { setQ(e.target.value); setSel(0); }}
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();

@@ -94,7 +94,7 @@ export interface Trader {
   name: string;
   icon: string | null;
 }
-export type Tab = "tasks" | "raid" | "map" | "items" | "settings";
+export type Tab = "tasks" | "raid" | "items" | "settings";
 export type MapMode = "planned" | "open" | "all" | "task";
 export type ItemsTab = "ammo" | "food" | "medical";
 /** A place in the app; the back/forward history is a stack of these. */
@@ -103,7 +103,7 @@ export interface Loc {
   taskId: string | null;
   itemsTab: ItemsTab;
   itemQuery: string;
-  /** map view: wiki map name, which tasks to show, and the focused task */
+  /** raid / map screen: wiki map name, which tasks to show, and the focused task */
   map: string;
   mapMode: MapMode;
   mapTask: string | null;

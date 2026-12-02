@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { DataContext } from "../context";
 import { pointKindLabel, useI18n, type I18n } from "../i18n";
+import { gameObjText } from "../objectives";
 import { makeCrs, toLatLng, toLatLngBounds } from "../mapcrs";
 import type { MapInfo, Quest, TaskPoint } from "../types";
 
@@ -72,7 +73,7 @@ export default function MapCanvas({ info, points, visible, byId, focus = null, f
   const labelOf = (p: TaskPoint) => {
     const o = game[p.task_id]?.find((g) => g.id === p.objective_id);
     if (!o) return p.label;
-    return (i18n.lang === "ja" ? o.text_ja || o.text_en : o.text_en || o.text_ja) || p.label;
+    return gameObjText(o, i18n) || p.label;
   };
 
   useEffect(() => {

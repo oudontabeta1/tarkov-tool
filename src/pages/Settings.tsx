@@ -1,7 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { api } from "../api";
+import type { Actions } from "../App";
 import { dateLabel, syncText, useI18n, type Lang } from "../i18n";
-import type { IconStats, MapData, PageIssue, SyncProgress, WikiData } from "../types";
+import type { IconStats, MapData, PageIssue, SyncProgress, UserState, WikiData } from "../types";
 
 /** "Ctrl+Shift+T" style name of a key press, or null while only modifiers are held. */
 function comboOf(e: KeyboardEvent): string | null {
@@ -70,11 +71,42 @@ function HotkeySetting() {
   );
 }
 
+/** Tags: name, colour, how many tasks use it, delete. */
+function TagManager({ user, actions }: { user: UserState; actions: Actions }) {
+  const { tr } = useI18n();
+  const uses = (id: number) => Object.values(user.task_tags).filter((ids) => ids.includes(id)).length;
+  return (
+    <>
+      <h3>{tr("タグの管理", "Tags")}</h3>
+      {user.tags.length === 0 ? (
+        <p className="muted small">{tr("タグはまだありません。タスク詳細の「+ 新しいタグ」から作れます。", "No tags yet. Create one with “+ New tag” in a task's details.")}</p>
+      ) : (
+        <ul className="tag-admin">
+          {user.tags.map((g) => (
+            <li key={g.id}>
+              <span className="chip" style={{ borderColor: g.color, color: g.color }}>{g.name}</span>
+              <span className="muted small">{tr(`${uses(g.id)} 件のタスク`, `${uses(g.id)} tasks`)}</span>
+              <button
+                className="small-btn danger"
+                onClick={() => confirm(tr(`タグ「${g.name}」を削除しますか?(タスクからも外れます)`, `Delete the tag “${g.name}”? It is removed from its tasks too.`)) && actions.deleteTag(g.id)}
+              >
+                {tr("削除", "Delete")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 export default function Settings({
-  lang, onLang, data, mapData, issues, syncing, progress, onSync,
+  lang, onLang, user, actions, data, mapData, issues, syncing, progress, onSync,
 }: {
   lang: Lang;
   onLang: (l: Lang) => void;
+  user: UserState;
+  actions: Actions;
   data: WikiData;
   mapData: MapData;
   issues: PageIssue[];
@@ -195,6 +227,8 @@ export default function Settings({
       )}
 
       <HotkeySetting />
+
+      <TagManager user={user} actions={actions} />
 
       <h3>{tr("連絡先(任意)", "Contact (optional)")}</h3>
       <p className="muted small">

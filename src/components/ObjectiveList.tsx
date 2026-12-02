@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { kindLabel, useI18n } from "../i18n";
 import type { Obj } from "../objectives";
 
@@ -8,20 +9,34 @@ interface Props {
   onSet: (key: string, count: number) => void;
   /** show the per-objective map chips (task detail) */
   showMaps?: boolean;
+  /** fold finished objectives into one "N done ▸" line (raid cards) */
+  collapseDone?: boolean;
 }
 
 /**
  * Objectives with progress controls: a [−] n/N [+] counter when the objective has a quantity,
  * otherwise a large check button. Clicking the text of a check-type objective toggles it too.
  */
-export default function ObjectiveList({ objs, counts, onSet, showMaps = false }: Props) {
+export default function ObjectiveList({ objs, counts, onSet, showMaps = false, collapseDone = false }: Props) {
   const { lang, tr } = useI18n();
+  const [openDone, setOpenDone] = useState(false);
+  const isDone = (key: string, target: number) => (counts?.[key] ?? 0) >= target;
+  const doneCount = objs.filter((o) => isDone(o.key, o.target)).length;
+  const fold = collapseDone && !openDone && doneCount > 0;
   if (objs.length === 0) {
     return <p className="muted">{tr("目標を読み取れませんでした(Wikiの書式が想定外の可能性)。", "No objectives could be read (unexpected wiki format?).")}</p>;
   }
   return (
     <ol className="objectives prog">
+      {collapseDone && doneCount > 0 && (
+        <li className="done-fold">
+          <button className="link" onClick={() => setOpenDone(!openDone)}>
+            {openDone ? "▾" : "▸"} {tr(`完了済み ${doneCount}件`, `${doneCount} done`)}
+          </button>
+        </li>
+      )}
       {objs.map((o) => {
+        if (fold && isDone(o.key, o.target)) return null;
         const n = Math.min(counts?.[o.key] ?? 0, o.target);
         const done = n >= o.target;
         const toggle = () => onSet(o.key, done ? 0 : 1);
