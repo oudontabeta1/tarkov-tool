@@ -1,5 +1,6 @@
 //! SQLite storage. `wiki.db` is a rebuildable cache of parsed Wiki data;
 //! `user.db` holds progress/tags/settings and must never be wiped by a resync.
+use crate::gamedata::GameObjective;
 use crate::parsers::items::{Ammo, AmmoWeapon, Medical, Provision};
 use crate::parsers::quest::{Quest, Trader};
 use crate::positions::{MapInfo, TaskPoint};
@@ -43,6 +44,8 @@ CREATE TABLE IF NOT EXISTS map_info(name TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS task_points(task_id TEXT NOT NULL, map TEXT NOT NULL, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS task_points_task ON task_points(task_id);
 CREATE TABLE IF NOT EXISTS images(name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS game_objectives(task_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS item_names_ja(name TEXT PRIMARY KEY, ja TEXT NOT NULL);
 ";
 
 const USER_SCHEMA: &str = "
@@ -52,13 +55,24 @@ CREATE TABLE IF NOT EXISTS task_tags(task_id TEXT NOT NULL, tag_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS raid_log(id INTEGER PRIMARY KEY AUTOINCREMENT, map TEXT, ended_at INTEGER);
 CREATE TABLE IF NOT EXISTS raid_done(raid_id INTEGER NOT NULL, task_id TEXT NOT NULL, PRIMARY KEY(raid_id, task_id));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS obj_progress(task_id TEXT NOT NULL, obj_key TEXT NOT NULL, count INTEGER NOT NULL,
+  PRIMARY KEY(task_id, obj_key));
 ";
 
 pub fn open_wiki(path: &Path) -> Result<Connection> {
     open(path, WIKI_SCHEMA)
 }
 pub fn open_user(path: &Path) -> Result<Connection> {
-    open(path, USER_SCHEMA)
+    let c = open(path, USER_SCHEMA)?;
+    // early builds kept progress by the wiki objective's index: carry it over as "w<index>"
+    let old: bool = c.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE type='table' AND name='objective_progress'", [], |r| r.get(0))?;
+    if old {
+        c.execute_batch(
+            "INSERT OR IGNORE INTO obj_progress(task_id, obj_key, count) SELECT task_id, 'w' || idx, count FROM objective_progress;
+             DROP TABLE objective_progress;",
+        )?;
+    }
+    Ok(c)
 }
 
 // ---------- wiki.db ----------
@@ -216,6 +230,40 @@ pub fn all_task_points(c: &Connection) -> Result<Vec<TaskPoint>> {
     load(c, "SELECT data FROM task_points ORDER BY rowid")
 }
 
+pub fn replace_game_objectives(c: &Connection, rows: &HashMap<String, Vec<GameObjective>>) -> Result<()> {
+    c.execute("DELETE FROM game_objectives", [])?;
+    let mut st = c.prepare("INSERT INTO game_objectives(task_id, data) VALUES(?1,?2)")?;
+    for (id, list) in rows {
+        st.execute(params![id, serde_json::to_string(list)?])?;
+    }
+    Ok(())
+}
+pub fn all_game_objectives(c: &Connection) -> Result<HashMap<String, Vec<GameObjective>>> {
+    let mut out = HashMap::new();
+    for r in c.prepare("SELECT task_id, data FROM game_objectives")?.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, data) = r?;
+        out.insert(id, serde_json::from_str(&data)?);
+    }
+    Ok(out)
+}
+
+pub fn replace_item_names_ja(c: &Connection, rows: &[(String, String)]) -> Result<()> {
+    c.execute("DELETE FROM item_names_ja", [])?;
+    let mut st = c.prepare("INSERT OR IGNORE INTO item_names_ja(name, ja) VALUES(?1,?2)")?;
+    for (n, j) in rows {
+        st.execute(params![n, j])?;
+    }
+    Ok(())
+}
+pub fn item_names_ja(c: &Connection) -> Result<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    for r in c.prepare("SELECT name, ja FROM item_names_ja")?.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (n, j) = r?;
+        out.insert(n, j);
+    }
+    Ok(out)
+}
+
 pub fn clear_item_icons(c: &Connection) -> Result<()> {
     c.execute("DELETE FROM item_icons", [])?;
     Ok(())
@@ -330,6 +378,8 @@ pub struct UserState {
     pub status: HashMap<String, String>,
     pub tags: Vec<Tag>,
     pub task_tags: HashMap<String, Vec<i64>>,
+    /// task id -> objective key (game objective id, or "w<index>" for wiki-only objectives) -> count done
+    pub progress: HashMap<String, HashMap<String, i64>>,
 }
 
 pub fn user_state(c: &Connection) -> Result<UserState> {
@@ -344,6 +394,12 @@ pub fn user_state(c: &Connection) -> Result<UserState> {
     for r in c.prepare("SELECT task_id, tag_id FROM task_tags")?.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
         let (t, g) = r?;
         st.task_tags.entry(t).or_default().push(g);
+    }
+    for r in c.prepare("SELECT task_id, obj_key, count FROM obj_progress")?.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
+    })? {
+        let (t, k, n) = r?;
+        st.progress.entry(t).or_default().insert(k, n);
     }
     Ok(st)
 }
@@ -374,6 +430,20 @@ pub fn toggle_task_tag(c: &Connection, task_id: &str, tag_id: i64) -> Result<()>
     let n = c.execute("DELETE FROM task_tags WHERE task_id=?1 AND tag_id=?2", params![task_id, tag_id])?;
     if n == 0 {
         c.execute("INSERT INTO task_tags(task_id, tag_id) VALUES(?1,?2)", params![task_id, tag_id])?;
+    }
+    Ok(())
+}
+
+/// Per-objective progress (kill counts, items found...). `count <= 0` clears it.
+pub fn set_objective_progress(c: &Connection, task_id: &str, key: &str, count: i64) -> Result<()> {
+    if count <= 0 {
+        c.execute("DELETE FROM obj_progress WHERE task_id=?1 AND obj_key=?2", params![task_id, key])?;
+    } else {
+        c.execute(
+            "INSERT INTO obj_progress(task_id, obj_key, count) VALUES(?1,?2,?3)
+             ON CONFLICT(task_id, obj_key) DO UPDATE SET count=?3",
+            params![task_id, key, count],
+        )?;
     }
     Ok(())
 }

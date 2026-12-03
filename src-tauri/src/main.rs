@@ -4,12 +4,17 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tarkov_core::db::{self, IconStats, PageIssue, UserState};
+use tarkov_core::gamedata::GameObjective;
 use tarkov_core::parsers::items::{Ammo, AmmoWeapon, Medical, Provision};
 use std::collections::HashMap;
 use tarkov_core::parsers::quest::{Quest, Trader};
 use tarkov_core::positions::{MapInfo, TaskPoint};
 use tarkov_core::sync;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// Default global hotkey that brings the app to the front (or hides it again).
+const DEFAULT_HOTKEY: &str = "Ctrl+Shift+T";
 
 struct AppState {
     dir: PathBuf,
@@ -45,6 +50,11 @@ struct WikiData {
     files: HashMap<String, String>,
     /// unix seconds of the last completed sync
     last_sync: Option<i64>,
+    /// wiki quest id -> the game's objective list (English / Japanese)
+    game_objectives: HashMap<String, Vec<GameObjective>>,
+    /// English item name (wiki title or in-game name) -> Japanese name
+    item_ja: HashMap<String, String>,
+    item_names_error: Option<String>,
 }
 
 #[tauri::command]
@@ -60,6 +70,9 @@ async fn get_wiki_data(state: State<'_, AppState>) -> CmdResult<WikiData> {
         item_icons: db::item_icons_map(&c).map_err(err)?,
         files: db::files_map(&c).map_err(err)?,
         last_sync: db::meta_get(&c, "last_sync").map_err(err)?.and_then(|s| s.parse().ok()),
+        game_objectives: db::all_game_objectives(&c).map_err(err)?,
+        item_ja: db::item_names_ja(&c).map_err(err)?,
+        item_names_error: db::meta_get(&c, "item_names_last_error").map_err(err)?.filter(|e| !e.is_empty()),
     })
 }
 
@@ -130,6 +143,64 @@ async fn finish_raid(state: State<'_, AppState>, map: String, done: Vec<String>)
 }
 
 #[tauri::command]
+async fn set_objective_progress(state: State<'_, AppState>, task_id: String, key: String, count: i64) -> CmdResult<()> {
+    db::set_objective_progress(&db::open_user(&state.user()).map_err(err)?, &task_id, &key, count).map_err(err)
+}
+
+// ---------- global hotkey ----------
+
+/// Bring the main window to the front, or minimize it when it already is (focus goes back to the game).
+fn toggle_main(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let shown = w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false);
+    if shown && w.is_focused().unwrap_or(false) {
+        let _ = w.minimize();
+    } else {
+        let _ = w.unminimize();
+        let _ = w.show();
+        // briefly topmost: helps Windows let a background app take the foreground
+        let _ = w.set_always_on_top(true);
+        let _ = w.set_focus();
+        let _ = w.set_always_on_top(false);
+        let _ = app.emit("hotkey-shown", ());
+    }
+}
+
+/// Replace the registered hotkey. An empty string disables it.
+fn apply_hotkey(app: &AppHandle, key: &str) -> Result<(), String> {
+    let gs = app.global_shortcut();
+    let key = key.trim();
+    let parsed = if key.is_empty() { None } else { Some(key.parse::<Shortcut>().map_err(|e| format!("キーを読み取れません / Invalid key: {e}"))?) };
+    gs.unregister_all().map_err(err)?;
+    if let Some(sc) = parsed {
+        gs.register(sc).map_err(|e| format!("登録できませんでした(他のアプリが使用中の可能性)/ Could not register (maybe used by another app): {e}"))?;
+    }
+    Ok(())
+}
+
+fn saved_hotkey(state: &AppState) -> String {
+    db::open_user(&state.user())
+        .ok()
+        .and_then(|c| db::setting_get(&c, "hotkey").ok().flatten())
+        .unwrap_or_else(|| DEFAULT_HOTKEY.to_string())
+}
+
+#[tauri::command]
+async fn get_hotkey(state: State<'_, AppState>) -> CmdResult<String> {
+    Ok(saved_hotkey(&state))
+}
+
+#[tauri::command]
+async fn set_hotkey(app: AppHandle, state: State<'_, AppState>, key: String) -> CmdResult<()> {
+    let old = saved_hotkey(&state);
+    if let Err(e) = apply_hotkey(&app, &key) {
+        let _ = apply_hotkey(&app, &old);
+        return Err(e);
+    }
+    db::setting_set(&db::open_user(&state.user()).map_err(err)?, "hotkey", key.trim()).map_err(err)
+}
+
+#[tauri::command]
 async fn get_contact(state: State<'_, AppState>) -> CmdResult<String> {
     let c = db::open_user(&state.user()).map_err(err)?;
     Ok(db::setting_get(&c, "contact").map_err(err)?.unwrap_or_default())
@@ -165,7 +236,7 @@ async fn open_map(app: AppHandle, map: String) -> CmdResult<()> {
 #[tauri::command]
 async fn start_sync(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     if state.syncing.swap(true, Ordering::SeqCst) {
-        return Err("同期はすでに実行中です".into());
+        return Err("同期はすでに実行中です / Sync is already running".into());
     }
     let contact = {
         let c = db::open_user(&state.user()).map_err(err)?;
@@ -191,6 +262,16 @@ async fn start_sync(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle_main(app);
+                    }
+                })
+                .build(),
+        )
         // icon://localhost/<file name>  ->  image bytes cached in wiki.db
         .register_uri_scheme_protocol("icon", |ctx, request| {
             let name = percent_encoding::percent_decode_str(request.uri().path().trim_start_matches('/'))
@@ -214,6 +295,10 @@ fn main() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(AppState { dir, syncing: AtomicBool::new(false) });
+            let key = saved_hotkey(&app.state::<AppState>());
+            if let Err(e) = apply_hotkey(app.handle(), &key) {
+                eprintln!("global hotkey {key:?}: {e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -227,6 +312,9 @@ fn main() {
             delete_tag,
             toggle_task_tag,
             finish_raid,
+            set_objective_progress,
+            get_hotkey,
+            set_hotkey,
             get_contact,
             set_contact,
             open_map,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ItemsTab, WikiData } from "../types";
+import { useI18n } from "../i18n";
 import { fuzzyScore, taskScore } from "../util";
 import { ItemIcon, TraderAvatar } from "./Icons";
 
@@ -13,7 +14,7 @@ interface Hit {
   pick: () => void;
 }
 
-const KIND_LABEL = { ammo: "弾薬", food: "食料", medical: "医薬品" } as const;
+const KIND_LABEL = { ammo: ["弾薬", "Ammo"], food: ["食料", "Provisions"], medical: ["医薬品", "Medical"] } as const;
 
 export default function Palette({
   data, onTask, onItem, onClose,
@@ -26,6 +27,7 @@ export default function Palette({
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const { lang, tr, item } = useI18n();
   useEffect(() => input.current?.focus(), []);
 
   const hits = useMemo(() => {
@@ -33,7 +35,7 @@ export default function Palette({
     const out: Hit[] = [];
     for (const t of data.tasks) {
       const score = taskScore(q, t);
-      if (score > 0) out.push({ key: `t:${t.id}`, score, label: t.title, sub: `タスク · ${t.trader}`, trader: t.trader, pick: () => onTask(t.id) });
+      if (score > 0) out.push({ key: `t:${t.id}`, score, label: t.title, sub: `${tr("タスク", "Task")} · ${t.trader}`, trader: t.trader, pick: () => onTask(t.id) });
     }
     const items: [ItemsTab, { name: string; icon: string | null }[]][] = [
       ["ammo", data.ammo],
@@ -42,12 +44,15 @@ export default function Palette({
     ];
     for (const [tab, rows] of items) {
       for (const r of rows) {
-        const score = fuzzyScore(q, r.name);
-        if (score > 0) out.push({ key: `${tab}:${r.name}`, score: score * 0.95, label: r.name, sub: KIND_LABEL[tab], icon: r.icon, pick: () => onItem(tab, r.name) });
+        const shown = item(r.name);
+        let score = fuzzyScore(q, r.name);
+        if (score === 0 && shown !== r.name && shown.includes(q.trim())) score = 900;
+        const sub = tr(KIND_LABEL[tab][0], KIND_LABEL[tab][1]);
+        if (score > 0) out.push({ key: `${tab}:${r.name}`, score: score * 0.95, label: shown, sub, icon: r.icon, pick: () => onItem(tab, r.name) });
       }
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 14);
-  }, [q, data, onTask, onItem]);
+  }, [q, data, onTask, onItem, lang, tr, item]);
 
   const choose = (h: Hit | undefined) => {
     if (!h) return;
@@ -61,7 +66,7 @@ export default function Palette({
         <input
           ref={input}
           value={q}
-          placeholder="タスク・アイテムを検索(例: bgc → Background Check / salewa / prapor)"
+          placeholder={tr("タスク・アイテムを検索", "Search tasks and items")}
           onChange={(e) => { setQ(e.target.value); setSel(0); }}
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();
@@ -78,9 +83,9 @@ export default function Palette({
               <span className="muted small">{h.sub}</span>
             </li>
           ))}
-          {q.trim() && hits.length === 0 && <li className="muted">一致するものがありません</li>}
+          {q.trim() && hits.length === 0 && <li className="muted">{tr("一致するものがありません", "No matches")}</li>}
         </ul>
-        <div className="muted small hint">↑↓ で選択 / Enter で開く / Esc で閉じる</div>
+        <div className="muted small hint">{tr("↑↓ で選択 / Enter で開く / Esc で閉じる", "↑↓ select / Enter open / Esc close")}</div>
       </div>
     </div>
   );

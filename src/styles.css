@@ -1,28 +1,39 @@
-/* Bender: put the font files in public/fonts (see public/fonts/README.txt). Missing glyphs fall back to the system fonts. */
+/* UI font: Rajdhani (SIL OFL 1.1, bundled in public/fonts with its license).
+   Bender is used instead when it is installed on the PC; it is not bundled (no redistribution license).
+   Missing glyphs (Japanese etc.) fall back to the system fonts. */
+@font-face {
+  font-family: "Rajdhani";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/Rajdhani-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Rajdhani";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/Rajdhani-Bold.ttf") format("truetype");
+}
 @font-face {
   font-family: "Bender";
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  src: local("Bender"), local("Bender Regular"),
-    url("/fonts/Bender.woff2") format("woff2"), url("/fonts/Bender-Regular.woff2") format("woff2"),
-    url("/fonts/Bender.otf") format("opentype"), url("/fonts/Bender-Regular.otf") format("opentype"),
-    url("/fonts/Bender.ttf") format("truetype"), url("/fonts/Bender-Regular.ttf") format("truetype");
+  src: local("Bender"), local("Bender Regular");
 }
 @font-face {
   font-family: "Bender";
   font-weight: 700;
   font-style: normal;
   font-display: swap;
-  src: local("Bender Bold"),
-    url("/fonts/Bender-Bold.woff2") format("woff2"), url("/fonts/Bender-Bold.otf") format("opentype"),
-    url("/fonts/Bender-Bold.ttf") format("truetype");
+  src: local("Bender Bold");
 }
 :root {
   color-scheme: dark;
   --bg: #14161a; --panel: #1b1e24; --panel2: #232731; --line: #2e3340; --text: #e3e6ec; --muted: #8b93a3;
   --accent: #c9a227; --good: #6fd18f; --bad: #ff7a7a; --blue: #8aa4ff;
-  --font: "Bender", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", Meiryo, system-ui, sans-serif;
+  --font: "Bender", "Rajdhani", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", Meiryo, system-ui, sans-serif;
   font-family: var(--font);
   font-size: 15px;
 }
@@ -227,3 +238,101 @@ kbd { font: inherit; font-size: 11px; border: 1px solid var(--line); border-radi
 .pt-popup { display: grid; gap: 6px; min-width: 180px; color: #111; }
 .pt-popup button { color: #111; background: #eee; border-color: #999; }
 .map-btn.accent { border-color: var(--accent); color: var(--accent); }
+
+/* ---- v7: raid mode (list + map), objective progress ---- */
+.raid2 { display: flex; flex-direction: column; height: 100%; }
+.map-picker { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.map-picker button { padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.map-picker button.has { color: var(--text); }
+.map-picker button.active { border-color: var(--accent); color: var(--accent); background: #3a321a; }
+.map-picker .count { background: var(--accent); color: #17130a; border-radius: 9px; font-size: 11px; font-weight: 700; padding: 0 6px; line-height: 18px; }
+.raid-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 460px 1fr; }
+.raid-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.raid-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.raid-head { display: flex; align-items: center; gap: 6px; }
+.raid-head h3 { margin: 0; }
+.raid-finish { padding: 10px; border-top: 1px solid var(--line); background: var(--panel); }
+.raid-finish button { width: 100%; padding: 12px; font-size: 16px; }
+.raid-map { position: relative; min-height: 0; }
+.raid-map .map-canvas { position: absolute; inset: 0; height: auto; }
+.map-note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 500; background: #000c; padding: 6px 12px; border-radius: 8px; font-size: 13px; color: var(--muted); }
+.rcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.rcard.sel { box-shadow: inset 3px 0 var(--accent); }
+.rcard.checked { border-color: var(--good); background: #1a2a21; }
+.rcard-head { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.rcard-title { flex: 1; min-width: 0; font-weight: 700; font-size: 16px; }
+.rcard-head:hover .rcard-title { color: var(--accent); }
+.rcard .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.rcard .dot.none { background: none; border: 1px dashed var(--muted); }
+.rcard-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.finish-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; }
+.finish-check input { flex: none; width: 18px; height: 18px; }
+.raid2 details { margin-top: 4px; }
+
+.objectives.prog { list-style: none; padding-left: 0; margin: 8px 0; display: grid; gap: 6px; }
+.objectives.prog li { display: flex; align-items: flex-start; gap: 10px; margin: 0; }
+.obj-text { flex: 1; min-width: 0; padding-top: .3em; }
+.obj-text.clickable { cursor: pointer; }
+.obj-done .obj-text { color: var(--muted); text-decoration: line-through; text-decoration-color: #ffffff50; }
+.obj-check { flex: none; width: 2.2em; height: 2.2em; min-width: 32px; min-height: 32px; padding: 0; font-size: 1em; font-weight: 800; border-radius: 8px; }
+.obj-check.on { background: #2f6a47; border-color: var(--good); color: #fff; }
+.counter { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.counter button { width: 2.2em; height: 2.2em; min-width: 32px; min-height: 32px; padding: 0; font-size: 1.1em; font-weight: 800; border-radius: 8px; }
+.counter b { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent); }
+.obj-done .counter b { color: var(--good); }
+.chip.prog { color: var(--accent); border-color: #7a6a2b; }
+.pt-icon.focus span { transform: scale(1.35); border-color: var(--accent); }
+.hotkey-input { flex: 0 1 260px; cursor: pointer; text-align: center; font-weight: 700; }
+.hotkey-input:focus { border-color: var(--accent); outline: none; }
+
+/* ---- v8: 4 tabs, toasts, compact task filters, detail order, ammo columns ---- */
+/* top bar: small sync status instead of a big button */
+.sync-chip { background: none; border-color: transparent; color: var(--muted); font-size: 12px; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-chip.busy { color: var(--accent); border-color: #7a6a2b; }
+.banner.info { display: flex; align-items: center; gap: 12px; }
+.banner.info button { flex: none; }
+
+/* toasts */
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-width: 240px; max-width: 480px; padding: 10px 12px; border-radius: 10px; background: #262b36; border: 1px solid var(--line); box-shadow: 0 8px 24px #000a; font-size: 14px; }
+.toast.error { background: #3a1d22; border-color: #7a3440; color: #ffd0d6; }
+.toast-text { flex: 1; min-width: 0; word-break: break-word; }
+.toast-action { flex: none; border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.toast-x { flex: none; background: none; border: none; padding: 0 4px; color: var(--muted); font-size: 16px; }
+
+/* task filters: status as a segmented control, traders on one scrolling row */
+.seg { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { flex: 1 1 auto; border: none; border-radius: 0; border-right: 1px solid var(--line); background: var(--panel2); padding: 5px 6px; font-size: 13px; white-space: nowrap; }
+.seg button:last-child { border-right: none; }
+.seg button.on { background: var(--accent); color: #17130a; font-weight: 700; }
+.trader-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.tchip { flex: none; }
+.tchip:first-child, .tchip.all { padding: 5px 10px; font-size: 13px; }
+
+/* task detail: tools on the header row, objectives right under the status */
+.detail-title { flex: 1; min-width: 0; }
+.detail-tools { display: flex; gap: 4px; align-items: center; align-self: flex-start; flex-wrap: wrap; justify-content: flex-end; }
+.scale-ctl { position: static; display: inline-flex; gap: 4px; margin-left: 6px; }
+.detail .map-buttons { margin-top: .8em; }
+.detail .source { margin-top: 2em; }
+
+/* raid & map screen */
+.map-picker { align-items: center; }
+.map-picker .mode-tabs button { padding: 6px 12px; }
+.picker-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 6px; }
+.picked-banner { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #7a6a2b; background: #2a2414; border-radius: 8px; color: var(--accent); }
+.raid-browse { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.map-list-tools { padding: 8px 10px; margin: 0; border-bottom: 1px solid var(--line); }
+.done-fold { list-style: none; }
+.done-fold .link { padding: 0; color: var(--muted); font-size: .9em; }
+
+/* settings: tags */
+.tag-admin { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 6px; max-width: 520px; }
+.tag-admin li { display: flex; align-items: center; gap: 10px; }
+.tag-admin .chip { margin-left: 0; }
+.tag-admin li .muted { flex: 1; }
+.small-btn.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+
+/* items */
+.inline-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; font-size: 13px; }
+.inline-check input { flex: none; }
