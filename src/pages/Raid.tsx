@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Actions } from "../App";
-import { TraderAvatar } from "../components/Icons";
+import { Icon, TraderAvatar } from "../components/Icons";
 import MapCanvas, { colorOf, type MapCanvasHandle } from "../components/MapCanvas";
 import MapTaskList from "../components/MapTaskList";
 import ObjectiveList from "../components/ObjectiveList";
@@ -190,9 +190,9 @@ export default function Raid({ tasks, user, mapData, actions, map, mode, focus: 
           <div className="raid-head">
             <h3>{tr("「今やる」タスク", "Active tasks")}({planned.length})</h3>
             <span className="spacer" />
-            <button className="small-btn" onClick={() => actions.openMap(map)} title={tr("Wikiのインタラクティブマップを別ウィンドウで開く", "Open the wiki's interactive map in a new window")}>🗺 Wiki</button>
+            <button className="small-btn" onClick={() => actions.openMap(map)} title={tr("Wikiのインタラクティブマップを別ウィンドウで開く", "Open the wiki's interactive map in a new window")}><Icon name="map" /> Wiki</button>
             <button className="small-btn" disabled={planned.length === 0 || opening} onClick={openAllInBrowser} title={tr("表示中のタスクのWikiページを、すべてブラウザで開きます", "Open the wiki page of every task shown in the browser")}>
-              {opening ? tr("開いています…", "Opening…") : tr("🌐 全部ブラウザで", "🌐 Open all in browser")}
+              {opening ? tr("開いています…", "Opening…") : <><Icon name="globe" /> {tr("全部ブラウザで", "Open all in browser")}</>}
             </button>
           </div>
           {planned.length === 0 && (

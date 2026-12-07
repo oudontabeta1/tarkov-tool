@@ -3,11 +3,14 @@
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tarkov_core::db::{self, IconStats, PageIssue, UserState};
+use std::sync::Mutex;
+use tarkov_core::db::{self, IconStats, Mode, PageIssue, UserState};
 use tarkov_core::gamedata::GameObjective;
+use tarkov_core::itemdb::ItemDb;
 use tarkov_core::parsers::items::{Ammo, AmmoWeapon, Medical, Provision};
 use std::collections::HashMap;
 use tarkov_core::parsers::quest::{Quest, Trader};
+use tarkov_core::parsers::story::StoryChapter;
 use tarkov_core::positions::{MapInfo, TaskPoint};
 use tarkov_core::sync;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -16,17 +19,43 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 /// Default global hotkey that brings the app to the front (or hides it again).
 const DEFAULT_HOTKEY: &str = "Ctrl+Shift+T";
 
+/// Progress profiles, each with its own user DB. "pvp" keeps the original `user.db`, which also
+/// holds the app settings (hotkey, contact, selected profile) for every profile.
+const PROFILES: [&str; 3] = ["pvp", "pve", "season"];
+const DEFAULT_PROFILE: &str = "pvp";
+
+fn profile_file(profile: &str) -> &'static str {
+    match profile {
+        "pve" => "user_pve.db",
+        "season" => "user_season.db",
+        _ => "user.db",
+    }
+}
+
 struct AppState {
     dir: PathBuf,
     syncing: AtomicBool,
+    profile: Mutex<String>,
 }
 
 impl AppState {
     fn wiki(&self) -> PathBuf {
         self.dir.join("wiki.db")
     }
-    fn user(&self) -> PathBuf {
+    /// app settings (shared by all profiles)
+    fn settings(&self) -> PathBuf {
         self.dir.join("user.db")
+    }
+    fn profile(&self) -> String {
+        self.profile.lock().map(|p| p.clone()).unwrap_or_else(|_| DEFAULT_PROFILE.into())
+    }
+    /// progress of the selected profile
+    fn user(&self) -> PathBuf {
+        self.dir.join(profile_file(&self.profile()))
+    }
+    /// game data of the selected profile: PvE has its own objectives and map points
+    fn mode(&self) -> Mode {
+        if self.profile() == "pve" { Mode::Pve } else { Mode::Regular }
     }
 }
 
@@ -55,6 +84,9 @@ struct WikiData {
     /// English item name (wiki title or in-game name) -> Japanese name
     item_ja: HashMap<String, String>,
     item_names_error: Option<String>,
+    /// main story chapters in wiki order
+    story: Vec<StoryChapter>,
+    item_db_error: Option<String>,
 }
 
 #[tauri::command]
@@ -70,10 +102,27 @@ async fn get_wiki_data(state: State<'_, AppState>) -> CmdResult<WikiData> {
         item_icons: db::item_icons_map(&c).map_err(err)?,
         files: db::files_map(&c).map_err(err)?,
         last_sync: db::meta_get(&c, "last_sync").map_err(err)?.and_then(|s| s.parse().ok()),
-        game_objectives: db::all_game_objectives(&c).map_err(err)?,
+        game_objectives: {
+            let m = db::all_game_objectives(&c, state.mode()).map_err(err)?;
+            // PvE data not synced yet: show the PvP data rather than nothing
+            if m.is_empty() { db::all_game_objectives(&c, Mode::Regular).map_err(err)? } else { m }
+        },
         item_ja: db::item_names_ja(&c).map_err(err)?,
         item_names_error: db::meta_get(&c, "item_names_last_error").map_err(err)?.filter(|e| !e.is_empty()),
+        story: db::all_chapters(&c).map_err(err)?,
+        item_db_error: db::meta_get(&c, "item_db_last_error").map_err(err)?.filter(|e| !e.is_empty()),
     })
+}
+
+/// All items with offers, barters, crafts and prices for the selected profile's game mode
+/// (PvE falls back to the PvP data until it is synced). `None` before the first sync.
+#[tauri::command]
+async fn get_item_db(state: State<'_, AppState>) -> CmdResult<Option<ItemDb>> {
+    let c = db::open_wiki(&state.wiki()).map_err(err)?;
+    match db::item_db(&c, state.mode()).map_err(err)? {
+        Some(d) => Ok(Some(d)),
+        None => db::item_db(&c, Mode::Regular).map_err(err),
+    }
 }
 
 #[tauri::command]
@@ -88,6 +137,7 @@ struct MapData {
     /// last sync's summary (JSON) and error text, if any
     stats: Option<serde_json::Value>,
     last_error: Option<String>,
+    pve_error: Option<String>,
 }
 
 #[tauri::command]
@@ -95,9 +145,13 @@ async fn get_map_data(state: State<'_, AppState>) -> CmdResult<MapData> {
     let c = db::open_wiki(&state.wiki()).map_err(err)?;
     Ok(MapData {
         maps: db::all_map_info(&c).map_err(err)?,
-        points: db::all_task_points(&c).map_err(err)?,
+        points: {
+            let p = db::all_task_points(&c, state.mode()).map_err(err)?;
+            if p.is_empty() { db::all_task_points(&c, Mode::Regular).map_err(err)? } else { p }
+        },
         stats: db::meta_get(&c, "points_stats").map_err(err)?.and_then(|s| serde_json::from_str(&s).ok()),
         last_error: db::meta_get(&c, "points_last_error").map_err(err)?.filter(|e| !e.is_empty()),
+        pve_error: db::meta_get(&c, "points_pve_last_error").map_err(err)?.filter(|e| !e.is_empty()),
     })
 }
 
@@ -147,6 +201,33 @@ async fn set_objective_progress(state: State<'_, AppState>, task_id: String, key
     db::set_objective_progress(&db::open_user(&state.user()).map_err(err)?, &task_id, &key, count).map_err(err)
 }
 
+// ---------- profiles ----------
+
+#[tauri::command]
+async fn get_profile(state: State<'_, AppState>) -> CmdResult<String> {
+    Ok(state.profile())
+}
+
+#[tauri::command]
+async fn set_profile(app: AppHandle, state: State<'_, AppState>, profile: String) -> CmdResult<()> {
+    if !PROFILES.contains(&profile.as_str()) {
+        return Err("invalid profile".into());
+    }
+    db::setting_set(&db::open_user(&state.settings()).map_err(err)?, "profile", &profile).map_err(err)?;
+    *state.profile.lock().map_err(err)? = profile.clone();
+    let _ = app.emit("profile-changed", profile);
+    Ok(())
+}
+
+/// Forget the progress of one profile (any profile, not only the selected one).
+#[tauri::command]
+async fn reset_profile(state: State<'_, AppState>, profile: String) -> CmdResult<()> {
+    if !PROFILES.contains(&profile.as_str()) {
+        return Err("invalid profile".into());
+    }
+    db::reset_user(&db::open_user(&state.dir.join(profile_file(&profile))).map_err(err)?).map_err(err)
+}
+
 // ---------- global hotkey ----------
 
 /// Bring the main window to the front, or minimize it when it already is (focus goes back to the game).
@@ -179,7 +260,7 @@ fn apply_hotkey(app: &AppHandle, key: &str) -> Result<(), String> {
 }
 
 fn saved_hotkey(state: &AppState) -> String {
-    db::open_user(&state.user())
+    db::open_user(&state.settings())
         .ok()
         .and_then(|c| db::setting_get(&c, "hotkey").ok().flatten())
         .unwrap_or_else(|| DEFAULT_HOTKEY.to_string())
@@ -197,18 +278,18 @@ async fn set_hotkey(app: AppHandle, state: State<'_, AppState>, key: String) -> 
         let _ = apply_hotkey(&app, &old);
         return Err(e);
     }
-    db::setting_set(&db::open_user(&state.user()).map_err(err)?, "hotkey", key.trim()).map_err(err)
+    db::setting_set(&db::open_user(&state.settings()).map_err(err)?, "hotkey", key.trim()).map_err(err)
 }
 
 #[tauri::command]
 async fn get_contact(state: State<'_, AppState>) -> CmdResult<String> {
-    let c = db::open_user(&state.user()).map_err(err)?;
+    let c = db::open_user(&state.settings()).map_err(err)?;
     Ok(db::setting_get(&c, "contact").map_err(err)?.unwrap_or_default())
 }
 
 #[tauri::command]
 async fn set_contact(state: State<'_, AppState>, contact: String) -> CmdResult<()> {
-    db::setting_set(&db::open_user(&state.user()).map_err(err)?, "contact", contact.trim()).map_err(err)
+    db::setting_set(&db::open_user(&state.settings()).map_err(err)?, "contact", contact.trim()).map_err(err)
 }
 
 /// Open the wiki's interactive map for `map` in a separate window (reused if already open).
@@ -239,7 +320,7 @@ async fn start_sync(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
         return Err("同期はすでに実行中です / Sync is already running".into());
     }
     let contact = {
-        let c = db::open_user(&state.user()).map_err(err)?;
+        let c = db::open_user(&state.settings()).map_err(err)?;
         db::setting_get(&c, "contact").map_err(err)?.unwrap_or_default()
     };
     let wiki = state.wiki();
@@ -294,7 +375,12 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            app.manage(AppState { dir, syncing: AtomicBool::new(false) });
+            let profile = db::open_user(&dir.join("user.db"))
+                .ok()
+                .and_then(|c| db::setting_get(&c, "profile").ok().flatten())
+                .filter(|p| PROFILES.contains(&p.as_str()))
+                .unwrap_or_else(|| DEFAULT_PROFILE.into());
+            app.manage(AppState { dir, syncing: AtomicBool::new(false), profile: Mutex::new(profile) });
             let key = saved_hotkey(&app.state::<AppState>());
             if let Err(e) = apply_hotkey(app.handle(), &key) {
                 eprintln!("global hotkey {key:?}: {e}");
@@ -303,6 +389,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_wiki_data,
+            get_item_db,
             get_issues,
             get_icon_stats,
             get_map_data,
@@ -313,6 +400,9 @@ fn main() {
             toggle_task_tag,
             finish_raid,
             set_objective_progress,
+            get_profile,
+            set_profile,
+            reset_profile,
             get_hotkey,
             set_hotkey,
             get_contact,

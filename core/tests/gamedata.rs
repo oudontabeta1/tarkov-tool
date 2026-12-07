@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use tarkov_core::gamedata::{kind_of, parse_game_objectives, parse_item_names};
+use tarkov_core::gamedata::{kind_of, parse_game_objectives};
 
 const TASKS: &str = r#"{"data":{"tasks":{
  "t1":{"id":"t1","wikiLink":"https://escapefromtarkov.fandom.com/wiki/Debut","objectives":[
@@ -37,24 +37,4 @@ fn objective_kinds() {
     assert_eq!(kind_of("plantItem"), "place");
     assert_eq!(kind_of("buildWeapon"), "gunsmith");
     assert_eq!(kind_of("traderLevel"), "other");
-}
-
-#[test]
-fn japanese_item_names() {
-    let items = r#"{"data":{"items":{
-      "a":{"id":"a","name":"a Name","wikiLink":"https://escapefromtarkov.fandom.com/wiki/Salewa_first_aid_kit"},
-      "b":{"id":"b","name":"b Name","wikiLink":"https://escapefromtarkov.fandom.com/wiki/5.45x39mm_BS_gs"},
-      "c":{"id":"c","name":"c Name","wikiLink":"https://escapefromtarkov.fandom.com/wiki/Health_Resort_west_wing_room_301_key"}
-    }}}"#;
-    let en = r#"{"data":{"a Name":"Salewa first aid kit","b Name":"5.45x39mm BS gs","c Name":"Health Resort west wing room 301 key"}}"#;
-    let ja = r#"{"data":{"a Name":"Salewa 救急キット","b Name":"5.45x39mm BS gs","c Name":"保養所 西棟301号室の鍵"}}"#;
-    let rows = parse_item_names(items, Some(en), ja).unwrap();
-    // names that are the same in both languages are left out
-    assert_eq!(
-        rows,
-        vec![
-            ("Health Resort west wing room 301 key".to_string(), "保養所 西棟301号室の鍵".to_string()),
-            ("Salewa first aid kit".to_string(), "Salewa 救急キット".to_string()),
-        ]
-    );
 }

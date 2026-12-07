@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { Status } from "./types";
+import type { Profile, Status } from "./types";
 
 /**
  * UI language. Strings are written in place as `tr("日本語", "English")`, so both versions sit
@@ -32,6 +32,9 @@ export const makeI18n = (lang: Lang, itemJa: Record<string, string>): I18n => ({
 
 export const I18nContext = createContext<I18n>(makeI18n("ja", {}));
 export const useI18n = () => useContext(I18nContext);
+
+const PROFILE: Record<Profile, [string, string]> = { pvp: ["PvP", "PvP"], pve: ["PvE", "PvE"], season: ["PvP シーズン", "PvP season"] };
+export const profileLabel = (p: Profile, lang: Lang) => PROFILE[p][lang === "ja" ? 0 : 1];
 
 const STATUS: Record<Status, [string, string]> = { todo: ["未着手", "To do"], planned: ["今やる", "Active"], done: ["完了", "Done"] };
 export const statusLabel = (s: Status, lang: Lang) => STATUS[s][lang === "ja" ? 0 : 1];
@@ -92,6 +95,9 @@ const SYNC_TEXT: Record<string, string> = {
   日本語名: "Japanese names",
   アイテムの日本語名を取得中: "Fetching Japanese item names",
   アイテム: "Items",
+  ストーリー: "Story",
+  "アイテムの入手方法・相場・日本語名を取得中": "Fetching item sources, prices and Japanese names",
+  "PvE のタスクデータを取得中": "Fetching PvE task data",
   アイテムのアイコン情報を取得中: "Fetching item icons",
   アイコン: "Icons",
   アイコンのURLを取得中: "Fetching icon URLs",

@@ -45,7 +45,10 @@ function takeMaps(s: string): [string, string] {
 /** peel "(In one raid)" off the end */
 function takeOneRaid(s: string): [string, string] {
   const m = s.match(/\s*\(in one raid\)\s*$/i);
-  return m ? [s.slice(0, m.index).trim(), "(1レイド中に)"] : [s, ""];
+  if (m) return [s.slice(0, m.index).trim(), "(1レイド中に)"];
+  // story chapters write it inline: "Eliminate any 15 targets in one raid on Interchange"
+  const inline = s.match(/^(.+?) in one raid\b(.*)$/i);
+  return inline ? [`${inline[1]}${inline[2]}`.trim(), "(1レイド中に)"] : [s, ""];
 }
 
 /** drop a leading article */
@@ -83,8 +86,12 @@ function target(s: string): string {
   return joinOr(splitOr(s).map(one));
 }
 
+const NOUNS: Record<string, string> = { cash: "現金", "the cash": "現金", items: "アイテム", "the found items": "見つけたアイテム" };
+
 /** an item / thing in a sentence: Japanese item name when known */
 function thing(s: string, item: ItemName): string {
+  const noun = NOUNS[s.trim().toLowerCase()];
+  if (noun) return noun;
   let t = bare(s);
   let any = "";
   if (/^any\s+/i.test(t)) {
@@ -174,6 +181,61 @@ function where(maps: string, place: string): string {
   return "";
 }
 
+/** a trader or person at the end of a sentence ("… to Prapor", "… with Mr. Kerman") */
+const PERSON = "([A-Z][\\w.'-]*(?: [A-Z][\\w.'-]*)?)";
+
+const CURRENCY_JA: Record<string, string> = { RUB: "ルーブル", USD: "ドル", EUR: "ユーロ" };
+
+/** Phrases of the story chapters (wiki text, no official translation). */
+function storyJa(s: string, item: ItemName): string | null {
+  let m: RegExpMatchArray | null;
+  const who = (x: string) => (/^the traders$/i.test(x) ? "トレーダー" : bare(x));
+  if ((m = s.match(/^Survive and extract from (.+?) or visit (.+?) (\d+) times$/i)))
+    return `${mapName(m[1])} から生還する、または ${mapName(m[2])} に ${m[3]} 回行く`;
+  if ((m = s.match(/^Find any (\d+) items in raid from the (.+?) category$/i))) return `${category(m[2])} カテゴリのアイテムをレイド中に ${m[1]} 個見つける`;
+  if ((m = s.match(/^Find (?:any )?(\d+) (.+?) in raid$/i))) return `${thing(m[2], item)} をレイド中に ${m[1]} 個見つける`;
+  if ((m = s.match(/^Reach the (.+?) skill level (\d+)$/i))) return `スキル ${m[1]} をレベル ${m[2]} にする`;
+  if ((m = s.match(/^Find (?:more )?information about (.+)$/i))) return `${bare(m[1])} についての情報を集める`;
+  if ((m = s.match(/^Find any (?:additional )?clues(?: about (.+))?$/i))) return m[1] ? `${bare(m[1])} の手がかりを探す` : "手がかりを探す";
+  if ((m = s.match(/^Visit (.+)$/i))) return `${who(m[1])} を訪ねる`;
+  if ((m = s.match(/^Unlock (.+)$/i))) return `${thing(m[1], item)} を開ける`;
+  if ((m = s.match(/^Inspect (.+)$/i))) return `${bare(m[1])} を調べる`;
+  if ((m = s.match(/^Interrogate (.+)$/i))) return `${who(m[1])} を問い詰める`;
+  if ((m = s.match(/^Listen to (.+)$/i))) return `${thing(m[1], item)} を聞く`;
+  if ((m = s.match(/^Talk to (.+)$/i))) return `${who(m[1])} と話す`;
+  if ((m = s.match(/^(?:Report|Report back) to (.+)$/i))) return `${who(m[1])} に報告する`;
+  if ((m = s.match(/^Contact (.+)$/i))) return `${who(m[1])} に連絡する`;
+  if ((m = s.match(new RegExp(`^Ask (the traders|${PERSON}) for help$`, "i")))) return `${who(m[1])} に助けを求める`;
+  if ((m = s.match(new RegExp(`^Ask (the traders|${PERSON}) about (.+)$`, "i")))) return `${who(m[1])} に ${bare(m[3])} について聞く`;
+  if ((m = s.match(/^Wait for (?:a response|information|news) from (.+)$/i))) return `${who(m[1])} からの連絡を待つ`;
+  if ((m = s.match(/^Reach Loyalty Level (\d+) with (.+)$/i))) return `${who(m[2])} の信頼度をレベル ${m[1]} にする`;
+  if ((m = s.match(/^Reach ([\d.]+) (?:reputation|standing) with (.+)$/i))) return `${who(m[2])} の評価を ${m[1]} にする`;
+  if ((m = s.match(/^Stay on good terms with (.+)$/i))) return `${who(m[1])} との良好な関係を保つ`;
+  if ((m = s.match(/^Gain access to (.+)$/i))) return `${bare(m[1])} を利用できるようにする`;
+  if ((m = s.match(/^Ensure access to (.+)$/i))) return `${mapName(bare(m[1]))} へ行けるようにする`;
+  if ((m = s.match(/^Escape (?:from )?(.+)$/i)) && !/ /.test(m[1].replace(/^(Ground Zero|Streets of Tarkov|The Lab)$/i, "x"))) return `${mapName(bare(m[1]))} から脱出する`;
+  if ((m = s.match(/^Obtain (.+?) level (\d+)$/i))) return `隠れ家の ${bare(m[1])} をレベル ${m[2]} にする`;
+  if ((m = s.match(new RegExp(`^(?:Hand over|Bring|Deliver) (.+?) to ${PERSON}$`)))) return `${who(m[2])} に ${thing(m[1], item)} を渡す`;
+  if ((m = s.match(/^Learn more about (.+)$/i))) return `${bare(m[1])} について調べる`;
+  if ((m = s.match(/^Read (.+)$/i))) return `${thing(m[1], item)} を読む`;
+  if ((m = s.match(/^Retrieve (.+?) from (.+)$/i))) return `${bare(m[2])} から ${thing(m[1], item)} を回収する`;
+  if ((m = s.match(/^Retrieve (.+)$/i))) return `${thing(m[1], item)} を回収する`;
+  if ((m = s.match(/^Collect the required amount in (RUB|USD|EUR): ([\d,]+)$/i))) return `必要な額(${m[2]} ${CURRENCY_JA[m[1].toUpperCase()]})を集める`;
+  if ((m = s.match(/^Collect the required ([\d,]+) (Roubles|USD|Dollars|Euros|EUR)$/i))) return `必要な額(${m[1]} ${CURRENCY_JA[m[2].toUpperCase().replace("ROUBLES", "RUB").replace("DOLLARS", "USD").replace("EUROS", "EUR")]})を集める`;
+  return null;
+}
+
+/**
+ * Japanese for a story chapter objective, or null to keep the English line: also null when the
+ * pattern matched but a long English clause would be left inside the Japanese sentence.
+ */
+export function storyStepJa(en: string, item: ItemName): string | null {
+  const ja = objectiveJa(en, item);
+  if (!ja) return null;
+  const longestEnglish = Math.max(0, ...(ja.match(/[A-Za-z0-9'".,()-]+(?: [A-Za-z0-9'".,()-]+)*/g) ?? []).map((r) => r.split(" ").length));
+  return longestEnglish >= 6 ? null : ja;
+}
+
 /** one-off sentences */
 const FIXED: Record<string, string> = {
   "gain the fatigue status effect (by exhausting leg stamina) and maintain it for 8 minutes": "疲労状態(脚のスタミナを使い切る)になり、8分間維持する",
@@ -193,15 +255,20 @@ export function objectiveJa(en: string, item: ItemName): string | null {
   [s, raid] = takeOneRaid(s);
   let m: RegExpMatchArray | null;
 
+  // --- story chapters: traders, access, reputation, hideout ---
+  const story = storyJa(s, item);
+  if (story) return `${story}${raid}`;
+
   // --- kills ---
-  if ((m = s.match(/^Eliminate (?:\d+ )?(.+)$/i))) {
+  if ((m = s.replace(/^Eliminate any (\d+) targets?\b/i, "Eliminate $1 any targets").match(/^Eliminate (?:(\d+) )?(.+)$/i))) {
+    const n = m[1] ? ` ${m[1]} 体` : " ";
     let maps: string;
-    [s, maps] = takeMaps(m[1]);
+    [s, maps] = takeMaps(m[2]);
     const t = s.match(/^(.+?)((?:\s+(?:with|while|from|without|using|at|around|inside|in|along|during)\b.*)?)$/i);
     if (!t) return null;
     const c = killConditions(t[2], item);
     if (!c) return null;
-    return `${where(maps, c.place)}${c.phrases.join(" ")}${c.phrases.length ? " " : ""}${target(t[1])} をキルする${raid}`.replace(/\s+/g, " ").trim();
+    return `${where(maps, c.place)}${c.phrases.join(" ")}${c.phrases.length ? " " : ""}${target(t[1])} を${n}キルする${raid}`.replace(/\s+/g, " ").replace(/ を キル/, " をキル").trim();
   }
   if ((m = s.match(/^Locate and neutralize (.+)$/i))) {
     let maps: string;
@@ -282,6 +349,10 @@ export function objectiveJa(en: string, item: ItemName): string | null {
     if ((mk = body.match(/^Investigate (.+)$/i))) return `${where(maps, "")}${bare(mk[1])} を調査する${raid}`;
     if ((mk = body.match(/^Return to (.+)$/i))) return `${where(maps, "")}${bare(mk[1])} に戻る${raid}`;
     if ((mk = body.match(/^Repair the equipment in (.+)$/i))) return `${where(maps, bare(mk[1]))}機器を修理する${raid}`;
+    if ((mk = body.match(/^Repair (.+)$/i))) return `${where(maps, "")}${bare(mk[1])} を修理する${raid}`;
+    if ((mk = body.match(/^Search (.+)$/i))) return `${where(maps, "")}${bare(mk[1])} を調べる${raid}`;
+    if ((mk = body.match(/^Arrive at (.+)$/i))) return `${where(maps, "")}${bare(mk[1])} に到着する${raid}`;
+    if ((mk = body.match(/^Access (.+)$/i))) return `${where(maps, "")}${bare(mk[1])} に入る${raid}`;
     if ((mk = body.match(/^(?:Launch|Shoot) a yellow signal flare at (.+)$/i))) return `${where(maps, bare(mk[1]))}黄色の信号弾を打ち上げる${raid}`;
     if ((mk = body.match(/^You must not kill (.+?)(?: on (.+?))? while the task is active$/i))) {
       return `タスク中は ${mk[2] ? `${mapName(mk[2])} で ` : ""}${target(mk[1])} をキルしてはならない`;

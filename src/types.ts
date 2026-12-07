@@ -94,9 +94,9 @@ export interface Trader {
   name: string;
   icon: string | null;
 }
-export type Tab = "tasks" | "raid" | "items" | "settings";
+export type Tab = "tasks" | "raid" | "story" | "items" | "settings";
 export type MapMode = "planned" | "open" | "all" | "task";
-export type ItemsTab = "ammo" | "food" | "medical";
+export type ItemsTab = "search" | "ammo" | "food" | "medical";
 /** A place in the app; the back/forward history is a stack of these. */
 export interface Loc {
   tab: Tab;
@@ -107,6 +107,10 @@ export interface Loc {
   map: string;
   mapMode: MapMode;
   mapTask: string | null;
+  /** story screen: selected chapter id */
+  storyId: string | null;
+  /** items search: selected item id (tarkov.dev) */
+  itemId: string | null;
 }
 export interface WikiData {
   tasks: Quest[];
@@ -125,6 +129,106 @@ export interface WikiData {
   /** English item name -> Japanese name (only names that differ) */
   item_ja: Record<string, string>;
   item_names_error: string | null;
+  /** main story chapters (wiki), in wiki order */
+  story: StoryChapter[];
+  item_db_error: string | null;
+}
+
+/** One line of a story chapter's objective list. */
+export interface StoryStep {
+  /** objective = has a check; branch = an ending route; condition = "If …" line; note = remark */
+  kind: "objective" | "branch" | "condition" | "note";
+  /** progress key (objectives only) */
+  key: string;
+  depth: number;
+  optional: boolean;
+  text: string;
+  /** endings a branch leads to (Savior, Debtor, Fallen, Survivor) */
+  endings: string[];
+  maps: string[];
+}
+export interface StoryChapter {
+  id: string;
+  title: string;
+  /** wiki page title */
+  page: string;
+  icon: string | null;
+  banner: string | null;
+  description: string;
+  requirements: string[];
+  steps: StoryStep[];
+  guide: { title: string; text: string }[];
+  rewards: string[];
+}
+
+// ---- items database (tarkov.dev, per game mode) ----
+export interface ItemCount {
+  id: string;
+  count: number;
+}
+export interface TraderBuy {
+  trader: string;
+  level: number;
+  price: number;
+  currency: string;
+  price_rub: number;
+  /** English name of the task that unlocks the offer */
+  task?: string;
+  limit?: number;
+}
+export interface Barter {
+  trader: string;
+  level: number;
+  task?: string;
+  give: ItemCount[];
+  count: number;
+  limit?: number;
+}
+export interface Craft {
+  station: string;
+  station_ja: string;
+  level: number;
+  /** seconds */
+  duration: number;
+  give: ItemCount[];
+  tools?: string[];
+  count: number;
+}
+export interface TaskUse {
+  task: string;
+  count: number;
+  fir: boolean;
+  kind: "give" | "plant";
+  /** one of several accepted items */
+  any: boolean;
+}
+export interface ItemInfo {
+  id: string;
+  name: string;
+  name_ja?: string;
+  short: string;
+  icon: string;
+  wiki?: string;
+  types: string[];
+  /** player level to buy it on the flea market; null = not sold there */
+  flea_level: number | null;
+  avg24h: number | null;
+  last_low: number | null;
+  base_price: number;
+  buy?: TraderBuy[];
+  sell: { trader: string; price_rub: number } | null;
+  barters?: Barter[];
+  crafts?: Craft[];
+  tasks?: TaskUse[];
+}
+export interface TraderInfo {
+  name: string;
+  levels: { level: number; player_level: number; reputation: number; commerce: number }[];
+}
+export interface ItemDb {
+  items: ItemInfo[];
+  traders: TraderInfo[];
+  flea_level: number;
 }
 export interface GameObjective {
   id: string;
@@ -212,4 +316,10 @@ export interface MapData {
   points: TaskPoint[];
   stats: PointStats | null;
   last_error: string | null;
+  /** last error fetching the PvE task data */
+  pve_error: string | null;
 }
+
+/** progress profile: each keeps its own task states, progress, tags and raid log */
+export type Profile = "pvp" | "pve" | "season";
+export const PROFILES: Profile[] = ["pvp", "pve", "season"];

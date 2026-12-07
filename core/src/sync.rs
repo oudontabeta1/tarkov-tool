@@ -5,7 +5,8 @@
 //! download + parse only pages that changed.
 use crate::db;
 use crate::gamedata;
-use crate::parsers::{items, quest};
+use crate::itemdb;
+use crate::parsers::{items, quest, story};
 use crate::positions;
 use anyhow::{anyhow, Context, Result};
 use rusqlite::Connection;
@@ -16,12 +17,8 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-const TASKS_URL: &str = "https://json.tarkov.dev/regular/tasks";
-const TASKS_EN_URL: &str = "https://json.tarkov.dev/regular/tasks_en";
-const TASKS_JA_URL: &str = "https://json.tarkov.dev/regular/tasks_ja";
-const ITEMS_URL: &str = "https://json.tarkov.dev/regular/items";
-const ITEMS_EN_URL: &str = "https://json.tarkov.dev/regular/items_en";
-const ITEMS_JA_URL: &str = "https://json.tarkov.dev/regular/items_ja";
+/// json.tarkov.dev; tasks are fetched per game mode (`<base>/<mode>/tasks`)
+const TARKOV_DEV: &str = "https://json.tarkov.dev";
 const MAPS_CONFIG_URL: &str = "https://raw.githubusercontent.com/the-hideout/tarkov-dev/main/src/data/maps.json";
 const API: &str = "https://escapefromtarkov.fandom.com/api.php";
 const BATCH: usize = 50;
@@ -291,40 +288,72 @@ fn lock(db: &Mutex<Connection>) -> Result<std::sync::MutexGuard<'_, Connection>>
     db.lock().map_err(|_| anyhow!("database lock poisoned"))
 }
 
-/// Quest positions (tarkov.dev JSON), the game's objective lists (English / Japanese) and map
-/// display settings. Needs the quests to be in the DB already.
-async fn sync_positions(client: &Client, db: &Mutex<Connection>) -> Result<positions::PointStats> {
+/// Map display settings (shared by every game mode).
+async fn sync_map_info(client: &Client, db: &Mutex<Connection>) -> Result<()> {
     let maps_json = client.get_text(MAPS_CONFIG_URL).await?;
-    let tasks_json = client.get_text(TASKS_URL).await?;
-    let en_json = client.get_text(TASKS_EN_URL).await.ok();
     let infos = positions::parse_map_configs(&maps_json);
     if infos.is_empty() {
         return Err(anyhow!("map settings could not be read (maps.json changed?)"));
     }
+    db::replace_map_info(&*lock(db)?, &infos)
+}
+
+/// Quest positions and the game's objective lists (English / Japanese) of one game mode
+/// (tarkov.dev JSON). Needs the quests to be in the DB already.
+async fn sync_positions(client: &Client, db: &Mutex<Connection>, mode: db::Mode) -> Result<positions::PointStats> {
+    let url = |name: &str| format!("{TARKOV_DEV}/{}/{name}", mode.api_name());
+    let tasks_json = client.get_text(&url("tasks")).await?;
+    let en_json = client.get_text(&url("tasks_en")).await.ok();
     let known: std::collections::HashSet<String> = {
         let conn = lock(db)?;
         db::all_quests(&conn)?.into_iter().map(|q| q.id).collect()
     };
     let (points, stats) = positions::parse_task_points(&tasks_json, en_json.as_deref(), Some(&known))?;
-    let ja_json = client.get_text(TASKS_JA_URL).await.ok();
+    let ja_json = client.get_text(&url("tasks_ja")).await.ok();
     let objectives = gamedata::parse_game_objectives(&tasks_json, en_json.as_deref(), ja_json.as_deref(), Some(&known))?;
     let conn = lock(db)?;
-    db::replace_game_objectives(&conn, &objectives)?;
-    db::replace_map_info(&conn, &infos)?;
-    db::replace_task_points(&conn, &points)?;
-    db::meta_set(&conn, "points_stats", &serde_json::to_string(&stats)?)?;
+    db::replace_game_objectives(&conn, mode, &objectives)?;
+    db::replace_task_points(&conn, mode, &points)?;
+    if mode == db::Mode::Regular {
+        db::meta_set(&conn, "points_stats", &serde_json::to_string(&stats)?)?;
+    }
     Ok(stats)
 }
 
-/// Japanese item names (tarkov.dev JSON).
-async fn sync_item_names(client: &Client, db: &Mutex<Connection>) -> Result<usize> {
-    let items_json = client.get_text(ITEMS_URL).await?;
-    let en_json = client.get_text(ITEMS_EN_URL).await.ok();
-    let ja_json = client.get_text(ITEMS_JA_URL).await?;
-    let rows = gamedata::parse_item_names(&items_json, en_json.as_deref(), &ja_json)?;
-    db::replace_item_names_ja(&*lock(db)?, &rows)?;
-    Ok(rows.len())
+/// Every item with its trader offers, barters, crafts, prices and task uses, for one game mode.
+async fn sync_item_db(client: &Client, db: &Mutex<Connection>, mode: db::Mode) -> Result<usize> {
+    let url = |name: &str| format!("{TARKOV_DEV}/{}/{name}", mode.api_name());
+    let items = client.get_text(&url("items")).await?;
+    let items_en = client.get_text(&url("items_en")).await?;
+    let get = |name: &'static str| {
+        let u = url(name);
+        async move { client.get_text(&u).await.ok() }
+    };
+    let (items_ja, barters, crafts, hideout) = (get("items_ja").await, get("barters").await, get("crafts").await, get("hideout").await);
+    let (hideout_en, hideout_ja, traders, traders_en) = (get("hideout_en").await, get("hideout_ja").await, get("traders").await, get("traders_en").await);
+    let (tasks, tasks_en) = (get("tasks").await, get("tasks_en").await);
+    let built = itemdb::build_item_db(&itemdb::ItemSources {
+        items: &items,
+        items_en: &items_en,
+        items_ja: items_ja.as_deref(),
+        barters: barters.as_deref(),
+        crafts: crafts.as_deref(),
+        hideout: hideout.as_deref(),
+        hideout_en: hideout_en.as_deref(),
+        hideout_ja: hideout_ja.as_deref(),
+        traders: traders.as_deref(),
+        traders_en: traders_en.as_deref(),
+        tasks: tasks.as_deref(),
+        tasks_en: tasks_en.as_deref(),
+    })?;
+    let conn = lock(db)?;
+    db::save_item_db(&conn, mode, &built)?;
+    if mode == db::Mode::Regular {
+        db::replace_item_names_ja(&conn, &itemdb::ja_names(&built))?;
+    }
+    Ok(built.items.len())
 }
+
 
 /// Download only the pages whose revision changed since the last sync.
 async fn fetch_changed<P: Fn(Progress)>(
@@ -370,7 +399,8 @@ pub async fn run<P: Fn(Progress)>(wiki_db: &Path, contact: &str, progress: P) ->
 
     // 1. index pages (always fetched: 4 small pages)
     step("索引", "索引ページを取得中");
-    let idx_titles: Vec<String> = ["Template:Navbox quests", "Ammunition", "Provisions", "Medical"].iter().map(|s| s.to_string()).collect();
+    let idx_titles: Vec<String> =
+        ["Template:Navbox quests", "Ammunition", "Provisions", "Medical", "Story chapters"].iter().map(|s| s.to_string()).collect();
     let idx = client.contents(&idx_titles).await?;
     let text_of = |name: &str| -> Result<String> {
         idx.iter().find(|f| f.input == name).and_then(|f| f.text.clone()).ok_or_else(|| anyhow!("index page missing: {name}"))
@@ -438,6 +468,26 @@ pub async fn run<P: Fn(Progress)>(wiki_db: &Path, contact: &str, progress: P) ->
         }
     }
 
+    // 3b. story chapters (a missing index only skips this part)
+    let chapters = text_of("Story chapters").map(|t| story::parse_story_index(&t)).unwrap_or_default();
+    if !chapters.is_empty() {
+        let fetched = fetch_changed(&client, &db, &chapters, "ストーリー", &progress).await?;
+        let conn = lock(&db)?;
+        for f in &fetched {
+            let Some(text) = &f.text else {
+                db::upsert_page(&conn, &f.input, 0, "missing", Some("page not found"))?;
+                continue;
+            };
+            let ch = story::parse_chapter(&f.input, text);
+            let warn = (!ch.steps.iter().any(|s| s.kind == "objective")).then_some("no objectives found");
+            let pos = chapters.iter().position(|t| *t == f.input).unwrap_or(0);
+            db::save_chapter(&conn, &ch, pos)?;
+            db::upsert_page(&conn, &f.input, f.revid, if warn.is_some() { "warn" } else { "ok" }, warn)?;
+        }
+        let ids: Vec<String> = chapters.iter().map(|t| crate::wikitext::slug(t)).collect();
+        db::order_chapters(&conn, &ids)?;
+    }
+
     // 4. trader icons
     step("トレーダー", "トレーダー情報を取得中");
     let mut trader_names: Vec<String> = Vec::new();
@@ -468,17 +518,35 @@ pub async fn run<P: Fn(Progress)>(wiki_db: &Path, contact: &str, progress: P) ->
     }
     // 4a. quest positions (an extra source: a failure here must not abort the wiki sync)
     step("位置情報", "タスクの座標を取得中");
-    let pos_error = match sync_positions(&client, &db).await {
-        Ok(_) => String::new(),
+    let pos_error = match sync_map_info(&client, &db).await {
+        Ok(()) => match sync_positions(&client, &db, db::Mode::Regular).await {
+            Ok(_) => String::new(),
+            Err(e) => format!("{e:#}"),
+        },
         Err(e) => format!("{e:#}"),
     };
     db::meta_set(&*lock(&db)?, "points_last_error", &pos_error)?;
-    step("日本語名", "アイテムの日本語名を取得中");
-    let names_error = match sync_item_names(&client, &db).await {
+    step("位置情報", "PvE のタスクデータを取得中");
+    let pve_error = match sync_positions(&client, &db, db::Mode::Pve).await {
         Ok(_) => String::new(),
         Err(e) => format!("{e:#}"),
     };
+    db::meta_set(&*lock(&db)?, "points_pve_last_error", &pve_error)?;
+    // items: where to get them, prices, task uses (PvP and PvE); the PvP data also gives the
+    // Japanese item names
+    step("アイテム", "アイテムの入手方法・相場・日本語名を取得中");
+    let mut item_errors = Vec::new();
+    let mut names_error = String::new();
+    for mode in [db::Mode::Regular, db::Mode::Pve] {
+        if let Err(e) = sync_item_db(&client, &db, mode).await {
+            if mode == db::Mode::Regular {
+                names_error = format!("{e:#}");
+            }
+            item_errors.push(format!("{}: {e:#}", mode.api_name()));
+        }
+    }
     db::meta_set(&*lock(&db)?, "item_names_last_error", &names_error)?;
+    db::meta_set(&*lock(&db)?, "item_db_last_error", &item_errors.join(" / "))?;
 
     // 4b. icons for quest reward / required items that are not ammo, food or medicine
     let item_names: Vec<String> = {
@@ -525,6 +593,7 @@ pub async fn run<P: Fn(Progress)>(wiki_db: &Path, contact: &str, progress: P) ->
         db::all_provisions(&conn)?.iter().for_each(|a| add(&a.icon));
         db::all_medical(&conn)?.iter().for_each(|a| add(&a.icon));
         db::all_traders(&conn)?.iter().for_each(|a| add(&a.icon));
+        db::all_chapters(&conn)?.iter().for_each(|c| add(&c.icon));
         db::item_icons_map(&conn)?.values().for_each(|n| add(&Some(n.clone())));
         names
     };

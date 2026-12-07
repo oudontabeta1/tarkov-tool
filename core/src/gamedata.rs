@@ -1,5 +1,5 @@
 //! Localized game data from `json.tarkov.dev`: each quest's official objective list (English and
-//! Japanese text, counts, found-in-raid flags) and Japanese item names.
+//! Japanese text, counts, found-in-raid flags). Items are in `itemdb`.
 //!
 //! The JSON comes in two parts: `tasks` / `items` hold the data with translation keys in place of
 //! text, and `tasks_<lang>` / `items_<lang>` map those keys to text (`{"data": {key: text}}`).
@@ -103,38 +103,8 @@ pub fn parse_game_objectives(
 }
 
 /// The page title a wiki link points at ("…/wiki/Salewa_first_aid_kit" -> "Salewa first aid kit").
-fn wiki_title(link: &str) -> Option<String> {
+pub fn wiki_title(link: &str) -> Option<String> {
     let tail = link.split("/wiki/").nth(1)?;
     let tail = tail.split(['#', '?']).next()?;
     Some(pct_decode(tail).replace('_', " "))
-}
-
-/// English item name -> Japanese name, for items whose Japanese name differs.
-/// Keyed both by the wiki page title and by the English in-game name, since the app's item names
-/// come from the wiki.
-pub fn parse_item_names(items_json: &str, en_json: Option<&str>, ja_json: &str) -> Result<Vec<(String, String)>> {
-    let v: Value = serde_json::from_str(items_json)?;
-    let items = v.pointer("/data/items").and_then(Value::as_object).ok_or_else(|| anyhow!("unexpected items JSON (no data.items)"))?;
-    let en = dict(en_json);
-    let ja = dict(Some(ja_json));
-    let mut out: HashMap<String, String> = HashMap::new();
-    for it in items.values() {
-        let key = it["name"].as_str().unwrap_or("");
-        let Some(name_ja) = ja.get(key).filter(|s| !s.is_empty()) else { continue };
-        let name_en = en.get(key).cloned().unwrap_or_default();
-        if *name_ja == name_en {
-            continue;
-        }
-        if let Some(title) = it["wikiLink"].as_str().and_then(wiki_title) {
-            if title != *name_ja {
-                out.entry(title).or_insert_with(|| name_ja.clone());
-            }
-        }
-        if !name_en.is_empty() {
-            out.entry(name_en).or_insert_with(|| name_ja.clone());
-        }
-    }
-    let mut v: Vec<_> = out.into_iter().collect();
-    v.sort();
-    Ok(v)
 }
