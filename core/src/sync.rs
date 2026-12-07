@@ -332,7 +332,7 @@ async fn sync_item_db(client: &Client, db: &Mutex<Connection>, mode: db::Mode) -
     let (items_ja, barters, crafts, hideout) = (get("items_ja").await, get("barters").await, get("crafts").await, get("hideout").await);
     let (hideout_en, hideout_ja, traders, traders_en) = (get("hideout_en").await, get("hideout_ja").await, get("traders").await, get("traders_en").await);
     let (tasks, tasks_en) = (get("tasks").await, get("tasks_en").await);
-    let built = itemdb::build_item_db(&itemdb::ItemSources {
+    let mut built = itemdb::build_item_db(&itemdb::ItemSources {
         items: &items,
         items_en: &items_en,
         items_ja: items_ja.as_deref(),
@@ -346,6 +346,7 @@ async fn sync_item_db(client: &Client, db: &Mutex<Connection>, mode: db::Mode) -
         tasks: tasks.as_deref(),
         tasks_en: tasks_en.as_deref(),
     })?;
+    built.prices_at = db::now();
     let conn = lock(db)?;
     db::save_item_db(&conn, mode, &built)?;
     if mode == db::Mode::Regular {
@@ -354,6 +355,20 @@ async fn sync_item_db(client: &Client, db: &Mutex<Connection>, mode: db::Mode) -
     Ok(built.items.len())
 }
 
+
+/// Download the current flea market prices of one game mode into the saved item database
+/// (no wiki pages, no other files). Fails when the mode has not been synced yet.
+pub async fn refresh_prices(wiki_db: &Path, contact: &str, mode: db::Mode) -> Result<itemdb::ItemDb> {
+    let client = Client::new(contact)?;
+    let json = client.get_text(&format!("{TARKOV_DEV}/{}/items", mode.api_name())).await?;
+    let conn = db::open_wiki(wiki_db)?;
+    let mut saved = db::item_db(&conn, mode)?
+        .ok_or_else(|| anyhow!("アイテムのデータがありません。先に同期してください / No item data yet: run a sync first"))?;
+    itemdb::update_prices(&mut saved, &json)?;
+    saved.prices_at = db::now();
+    db::save_item_db(&conn, mode, &saved)?;
+    Ok(saved)
+}
 
 /// Download only the pages whose revision changed since the last sync.
 async fn fetch_changed<P: Fn(Progress)>(

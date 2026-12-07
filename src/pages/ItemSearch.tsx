@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { TraderAvatar, UrlIcon } from "../components/Icons";
-import { useI18n } from "../i18n";
+import { Icon, TraderAvatar, UrlIcon } from "../components/Icons";
+import { relativeTime, useI18n } from "../i18n";
 import type { ItemCount, ItemDb, ItemInfo, ItemsTab, Quest, TraderInfo, WikiData } from "../types";
 import { fuzzyScore } from "../util";
 
@@ -19,6 +19,28 @@ const CATEGORIES: [string, string, string, (i: ItemInfo) => boolean][] = [
   ["gear", "装備", "Gear", (i) => ["armor", "rig", "helmet", "backpack", "headphones", "wearable", "glasses"].some((t) => i.types.includes(t))],
 ];
 const MAX_ROWS = 200;
+
+type Sort = "best" | "price-desc" | "price-asc" | "slot-desc";
+const SORTS: [Sort, string, string][] = [
+  ["best", "おすすめ順", "Best match"],
+  ["price-desc", "フリマ価格の高い順", "Flea price, high first"],
+  ["price-asc", "フリマ価格の安い順", "Flea price, low first"],
+  ["slot-desc", "1マスあたりの高い順", "Price per slot, high first"],
+];
+/** flea market price used for sorting and the list (null = not on the flea market / no price) */
+const fleaPrice = (i: ItemInfo) => (i.flea_level === null ? null : i.avg24h ?? i.last_low ?? null);
+const perSlot = (i: ItemInfo) => {
+  const p = fleaPrice(i);
+  return p === null ? null : p / Math.max(1, i.slots || 1);
+};
+/** sort key of a price order; items without a price go last in both directions */
+function byPrice(rows: ItemInfo[], key: (i: ItemInfo) => number | null, desc: boolean): ItemInfo[] {
+  return [...rows].sort((a, b) => {
+    const x = key(a), y = key(b);
+    if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
+    return desc ? y - x : x - y;
+  });
+}
 
 const CURRENCY: Record<string, string> = { RUB: "₽", USD: "$", EUR: "€" };
 /** "36,739₽", "$123" */
@@ -55,7 +77,7 @@ function levelHint(traders: TraderInfo[], trader: string, level: number, tr: (ja
 }
 
 export default function ItemSearch({
-  db, data, selected, onSelect, onOpenTab, onTask, onSync, syncing,
+  db, data, selected, onSelect, onOpenTab, onTask, onSync, syncing, onRefreshPrices, refreshing,
 }: {
   /** undefined = loading, null = not synced yet */
   db: ItemDb | null | undefined;
@@ -66,26 +88,37 @@ export default function ItemSearch({
   onTask: (id: string) => void;
   onSync: () => void;
   syncing: boolean;
+  onRefreshPrices: () => void;
+  refreshing: boolean;
 }) {
   const { lang, tr } = useI18n();
   const ja = lang === "ja";
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("all");
+  const [sort, setSort] = useState<Sort>("best");
   const q = useDeferredValue(query);
 
   const byId = useMemo(() => new Map((db?.items ?? []).map((i) => [i.id, i])), [db]);
   const rows = useMemo(() => {
     if (!db) return [];
     const keep = CATEGORIES.find(([k]) => k === cat)?.[3] ?? (() => true);
-    if (!q.trim()) return cat === "all" ? [] : db.items.filter(keep);
-    const out: [number, ItemInfo][] = [];
-    for (const i of db.items) {
-      if (!keep(i)) continue;
-      const s = score(q, i);
-      if (s > 0) out.push([s, i]);
+    let found: ItemInfo[];
+    if (!q.trim()) {
+      // nothing typed: list a category, or everything when sorted by price
+      found = cat === "all" && sort === "best" ? [] : db.items.filter(keep);
+    } else {
+      const out: [number, ItemInfo][] = [];
+      for (const i of db.items) {
+        if (!keep(i)) continue;
+        const s = score(q, i);
+        if (s > 0) out.push([s, i]);
+      }
+      found = out.sort((a, b) => b[0] - a[0]).map(([, i]) => i);
     }
-    return out.sort((a, b) => b[0] - a[0]).map(([, i]) => i);
-  }, [db, q, cat]);
+    if (sort === "price-desc" || sort === "price-asc") return byPrice(found, fleaPrice, sort === "price-desc");
+    if (sort === "slot-desc") return byPrice(found, perSlot, true);
+    return found;
+  }, [db, q, cat, sort]);
 
   if (db === undefined) return <p className="muted pad">{tr("読み込み中…", "Loading…")}</p>;
   if (db === null) {
@@ -108,9 +141,22 @@ export default function ItemSearch({
       <section className="list-pane">
         <div className="filters">
           <input type="search" value={query} placeholder={tr("検索", "Search")} aria-label={tr("アイテムを検索", "Search items")} onChange={(e) => setQuery(e.target.value)} />
-          <select value={cat} aria-label={tr("種類", "Category")} onChange={(e) => setCat(e.target.value)}>
-            {CATEGORIES.map(([k, j, e]) => <option key={k} value={k}>{tr(j, e)}</option>)}
-          </select>
+          <div className="row">
+            <select value={cat} aria-label={tr("種類", "Category")} onChange={(e) => setCat(e.target.value)}>
+              {CATEGORIES.map(([k, j, e]) => <option key={k} value={k}>{tr(j, e)}</option>)}
+            </select>
+            <select value={sort} aria-label={tr("並び順", "Sort")} onChange={(e) => setSort(e.target.value as Sort)}>
+              {SORTS.map(([k, j, e]) => <option key={k} value={k}>{tr(j, e)}</option>)}
+            </select>
+          </div>
+          <div className="price-line">
+            <span className="muted small">
+              {tr("フリマ価格", "Flea prices")}: {relativeTime(db.prices_at || data.last_sync, lang)}
+            </span>
+            <button className="small-btn" disabled={refreshing || syncing} onClick={onRefreshPrices}>
+              <Icon name="sync" /> {refreshing ? tr("更新中…", "Updating…") : tr("価格を更新", "Update prices")}
+            </button>
+          </div>
         </div>
         {rows.length === 0 ? (
           <div className="empty-note muted">
@@ -132,7 +178,11 @@ export default function ItemSearch({
                     <span className="meta">
                       {i.short}
                       {" · "}
-                      {i.flea_level === null ? tr("フリマ不可", "Not on flea") : money(i.avg24h ?? i.last_low)}
+                      {i.flea_level === null
+                        ? tr("フリマ不可", "Not on flea")
+                        : sort === "slot-desc"
+                          ? `${money(perSlot(i))}/${tr("マス", "slot")}`
+                          : money(fleaPrice(i))}
                     </span>
                   </span>
                 </button>
@@ -153,6 +203,58 @@ export default function ItemSearch({
           <p className="muted pad">{tr("左の一覧からアイテムを選んでください。", "Pick an item on the left.")}</p>
         )}
       </section>
+    </div>
+  );
+}
+
+/** Flea market box of the detail: level, prices, 24h range, 48h change, offers, per slot. */
+function FleaFact({ it }: { it: ItemInfo }) {
+  const { lang, tr } = useI18n();
+  if (it.flea_level === null) {
+    return (
+      <div className="fact wide">
+        <div className="fact-label">{tr("フリーマーケット", "Flea market")}</div>
+        <div className="fact-value bad">{tr("購入できません", "Cannot be bought")}</div>
+      </div>
+    );
+  }
+  const slots = Math.max(1, it.slots || 1);
+  const price = fleaPrice(it);
+  const change = it.change48h;
+  const updated = it.price_updated ? Date.parse(it.price_updated) / 1000 : NaN;
+  const rows: [string, ReactNode][] = [
+    [tr("24時間平均", "24h average"), <b>{money(it.avg24h)}</b>],
+    [tr("最安(直近)", "Lowest now"), <b>{money(it.last_low)}</b>],
+  ];
+  if (it.low24h || it.high24h) rows.push([tr("24時間の幅", "24h range"), <>{money(it.low24h)} 〜 {money(it.high24h)}</>]);
+  if (change !== null && change !== undefined) {
+    rows.push([
+      tr("48時間の値動き", "48h change"),
+      <span className={change > 0 ? "good" : change < 0 ? "bad" : ""}>
+        {change > 0 ? "▲ +" : change < 0 ? "▼ " : "± "}
+        {change.toFixed(1)}%
+      </span>,
+    ]);
+  }
+  if (it.offers !== null && it.offers !== undefined) rows.push([tr("出品数", "Offers"), tr(`${it.offers.toLocaleString()} 件`, it.offers.toLocaleString())]);
+  if (slots > 1 && price !== null) rows.push([tr(`1マスあたり(${slots}マス)`, `Per slot (${slots} slots)`), money(price / slots)]);
+  if (!Number.isNaN(updated)) rows.push([tr("価格の更新", "Price updated"), relativeTime(updated, lang)]);
+  return (
+    <div className="fact wide">
+      <div className="fact-label">{tr("フリーマーケット", "Flea market")}</div>
+      <div className="fact-value">{tr(`レベル ${it.flea_level} から購入できます`, `Buyable from level ${it.flea_level}`)}</div>
+      {price === null ? (
+        <div className="fact-sub">{tr("価格のデータがありません", "No price data")}</div>
+      ) : (
+        <dl className="kv">
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   );
 }
@@ -246,19 +348,7 @@ function ItemDetail({
       </div>
 
       <div className="facts">
-        <div className="fact">
-          <div className="fact-label">{tr("フリーマーケット", "Flea market")}</div>
-          {it.flea_level === null ? (
-            <div className="fact-value bad">{tr("購入できません", "Cannot be bought")}</div>
-          ) : (
-            <div className="fact-value">{tr(`レベル ${it.flea_level} から購入できます`, `Buyable from level ${it.flea_level}`)}</div>
-          )}
-          {it.flea_level !== null && (it.avg24h || it.last_low) && (
-            <div className="fact-sub">
-              {tr("24時間平均", "24h average")} {money(it.avg24h)} · {tr("最安", "lowest")} {money(it.last_low)}
-            </div>
-          )}
-        </div>
+        <FleaFact it={it} />
         <div className="fact">
           <div className="fact-label">{tr("一番高く売れるトレーダー", "Best trader to sell to")}</div>
           {it.sell ? (

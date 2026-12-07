@@ -6,6 +6,7 @@ export const api = {
   wikiData: () => invoke<WikiData>("get_wiki_data"),
   mapData: () => invoke<MapData>("get_map_data"),
   itemDb: () => invoke<ItemDb | null>("get_item_db"),
+  refreshPrices: () => invoke<ItemDb>("refresh_prices"),
   iconStats: () => invoke<IconStats>("get_icon_stats"),
   userState: () => invoke<UserState>("get_user_state"),
   issues: () => invoke<PageIssue[]>("get_issues"),

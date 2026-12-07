@@ -125,6 +125,30 @@ async fn get_item_db(state: State<'_, AppState>) -> CmdResult<Option<ItemDb>> {
     }
 }
 
+/// Download the current flea market prices for the selected profile's game mode (PvE falls
+/// back to the PvP data until it is synced, like `get_item_db`). Not while a sync is running.
+#[tauri::command]
+async fn refresh_prices(state: State<'_, AppState>) -> CmdResult<ItemDb> {
+    if state.syncing.swap(true, Ordering::SeqCst) {
+        return Err("同期中です。終わってから更新してください / A sync is running: try again when it is done".into());
+    }
+    let res = async {
+        let contact = {
+            let c = db::open_user(&state.settings())?;
+            db::setting_get(&c, "contact")?.unwrap_or_default()
+        };
+        let wiki = state.wiki();
+        let mode = {
+            let c = db::open_wiki(&wiki)?;
+            if db::item_db(&c, state.mode())?.is_some() { state.mode() } else { Mode::Regular }
+        };
+        sync::refresh_prices(&wiki, &contact, mode).await
+    }
+    .await;
+    state.syncing.store(false, Ordering::SeqCst);
+    res.map_err(err)
+}
+
 #[tauri::command]
 async fn get_issues(state: State<'_, AppState>) -> CmdResult<Vec<PageIssue>> {
     db::issues(&db::open_wiki(&state.wiki()).map_err(err)?).map_err(err)
@@ -390,6 +414,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_wiki_data,
             get_item_db,
+            refresh_prices,
             get_issues,
             get_icon_stats,
             get_map_data,

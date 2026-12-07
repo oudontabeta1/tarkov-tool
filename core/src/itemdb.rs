@@ -116,7 +116,20 @@ pub struct ItemInfo {
     /// player level needed to buy it on the flea market; `None` = cannot be bought there
     pub flea_level: Option<u32>,
     pub avg24h: Option<i64>,
+    /// lowest current offer at the last scan
     pub last_low: Option<i64>,
+    /// lowest / highest offer of the last 24 hours
+    pub low24h: Option<i64>,
+    pub high24h: Option<i64>,
+    /// price change over the last 48 hours, in percent
+    pub change48h: Option<f64>,
+    /// number of offers at the last scan
+    pub offers: Option<i64>,
+    /// when tarkov.dev last updated the price (ISO 8601)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub price_updated: String,
+    /// inventory cells (width × height); 0 in data saved before this field existed
+    pub slots: u32,
     pub base_price: i64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub buy: Vec<TraderBuy>,
@@ -152,6 +165,65 @@ pub struct ItemDb {
     pub traders: Vec<TraderInfo>,
     /// level the flea market opens at (items with no own requirement)
     pub flea_level: u32,
+    /// when the prices were downloaded (Unix seconds)
+    pub prices_at: i64,
+}
+
+/// The flea market numbers of one item: read at sync time and again by "refresh prices".
+struct FleaPrices {
+    avg24h: Option<i64>,
+    last_low: Option<i64>,
+    low24h: Option<i64>,
+    high24h: Option<i64>,
+    change48h: Option<f64>,
+    offers: Option<i64>,
+    updated: String,
+    slots: u32,
+}
+
+fn flea_prices(it: &Value) -> FleaPrices {
+    let price = |k: &str| it[k].as_i64().filter(|&p| p > 0);
+    let avg24h = price("avg24hPrice");
+    let size = |k: &str| it[k].as_u64().unwrap_or(1).max(1) as u32;
+    FleaPrices {
+        avg24h,
+        last_low: price("lastLowPrice"),
+        low24h: price("low24hPrice"),
+        high24h: price("high24hPrice"),
+        // without a price the change is a meaningless 0
+        change48h: avg24h.and(it["changeLast48hPercent"].as_f64()),
+        offers: it["lastOfferCount"].as_i64(),
+        updated: it["updated"].as_str().unwrap_or("").to_string(),
+        slots: size("width") * size("height"),
+    }
+}
+
+impl FleaPrices {
+    fn apply(self, i: &mut ItemInfo) {
+        i.avg24h = self.avg24h;
+        i.last_low = self.last_low;
+        i.low24h = self.low24h;
+        i.high24h = self.high24h;
+        i.change48h = self.change48h;
+        i.offers = self.offers;
+        i.price_updated = self.updated;
+        i.slots = self.slots;
+    }
+}
+
+/// Put fresh flea market prices (`<mode>/items`) into a saved item database. Trader offers,
+/// barters and crafts are left as they are. Returns how many items were updated.
+pub fn update_prices(db: &mut ItemDb, items_json: &str) -> Result<usize> {
+    let root: Value = serde_json::from_str(items_json)?;
+    let items = root.pointer("/data/items").and_then(Value::as_object).ok_or_else(|| anyhow!("unexpected items JSON (no data.items)"))?;
+    let mut n = 0;
+    for it in &mut db.items {
+        if let Some(v) = items.get(&it.id) {
+            flea_prices(v).apply(it);
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 fn dict(json: Option<&str>) -> HashMap<String, String> {
@@ -365,7 +437,7 @@ pub fn build_item_db(src: &ItemSources) -> Result<ItemDb> {
             .flatten()
             .filter_map(|s| Some(TraderSell { trader: trader(&s["trader"]), price_rub: s["priceRUB"].as_i64()? }))
             .max_by_key(|s| s.price_rub);
-        out.push(ItemInfo {
+        let mut info = ItemInfo {
             id: id.clone(),
             name_ja,
             short: en.get(short_key).cloned().unwrap_or_default(),
@@ -373,8 +445,6 @@ pub fn build_item_db(src: &ItemSources) -> Result<ItemDb> {
             wiki: it["wikiLink"].as_str().unwrap_or("").to_string(),
             types: types.into_iter().filter(|t| t != "noFlea").collect(),
             flea_level: (!no_flea).then(|| own.max(flea_level)),
-            avg24h: it["avg24hPrice"].as_i64().filter(|&p| p > 0),
-            last_low: it["lastLowPrice"].as_i64().filter(|&p| p > 0),
             base_price: it["basePrice"].as_i64().unwrap_or(0),
             buy,
             sell,
@@ -382,7 +452,10 @@ pub fn build_item_db(src: &ItemSources) -> Result<ItemDb> {
             crafts: crafts.remove(id).unwrap_or_default(),
             tasks: uses.remove(id).unwrap_or_default(),
             name,
-        });
+            ..Default::default()
+        };
+        flea_prices(it).apply(&mut info);
+        out.push(info);
     }
     for it in &mut out {
         dedup(&mut it.barters);
@@ -390,5 +463,5 @@ pub fn build_item_db(src: &ItemSources) -> Result<ItemDb> {
         dedup(&mut it.tasks);
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(ItemDb { items: out, traders, flea_level })
+    Ok(ItemDb { items: out, traders, flea_level, prices_at: 0 })
 }

@@ -39,7 +39,7 @@ function NameCell({ name, extra }: { name: string; extra?: ReactNode }) {
 }
 
 export default function Items({
-  data, tab, onTab, seed, itemDb, itemId, onItem, onOpenTab, onTask, onSync, syncing,
+  data, tab, onTab, seed, itemDb, itemId, onItem, onOpenTab, onTask, onSync, syncing, onRefreshPrices, refreshing,
 }: {
   data: WikiData;
   tab: Tab;
@@ -52,6 +52,8 @@ export default function Items({
   onTask: (id: string) => void;
   onSync: () => void;
   syncing: boolean;
+  onRefreshPrices: () => void;
+  refreshing: boolean;
 }) {
   const { tr } = useI18n();
   return (
@@ -67,7 +69,8 @@ export default function Items({
         ))}
       </div>
       {tab === "search" && (
-        <ItemSearch db={itemDb} data={data} selected={itemId} onSelect={onItem} onOpenTab={onOpenTab} onTask={onTask} onSync={onSync} syncing={syncing} />
+        <ItemSearch db={itemDb} data={data} selected={itemId} onSelect={onItem} onOpenTab={onOpenTab} onTask={onTask} onSync={onSync} syncing={syncing}
+          onRefreshPrices={onRefreshPrices} refreshing={refreshing} />
       )}
       {tab === "ammo" && <AmmoTab data={data} seed={seed} />}
       {tab === "food" && <FoodTab rows={data.provisions} seed={seed} />}

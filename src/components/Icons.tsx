@@ -57,23 +57,35 @@ export function ItemIcon({ file, name, size = 28 }: { file?: string | null; name
   );
 }
 
-/** Icon from a full URL (tarkov.dev item images); an empty box until (or unless) it loads. */
+/**
+ * Icon from a full URL (tarkov.dev item images); an empty box until (or unless) it loads.
+ * The image sits on top of the placeholder instead of being hidden: a `loading="lazy"` image
+ * with `display: none` is never fetched.
+ */
 export function UrlIcon({ src, size = 28, alt = "" }: { src?: string | null; size?: number; alt?: string }) {
-  const [state, setState] = useState<"wait" | "ok" | "bad">("wait");
+  // remember which URL loaded / failed, so a new `src` starts over
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const ok = !!src && loaded === src;
   return (
     <span className="icon-wrap" style={{ width: size, height: size }}>
-      {state !== "ok" && <span className="icon ph" />}
-      {src && state !== "bad" && (
+      {!ok && <span className="icon ph" />}
+      {src && failed !== src && (
         <img
           key={src}
           src={src}
           alt={alt}
+          width={size}
+          height={size}
           loading="lazy"
+          referrerPolicy="no-referrer"
           className="icon"
-          style={{ width: size, height: size }}
-          hidden={state !== "ok"}
-          onLoad={() => setState("ok")}
-          onError={() => setState("bad")}
+          ref={(el) => {
+            // an image that finished loading before React attached `onLoad` would never report it
+            if (el && el.complete && el.naturalWidth > 0) setLoaded(src);
+          }}
+          onLoad={() => setLoaded(src)}
+          onError={() => setFailed(src)}
         />
       )}
     </span>

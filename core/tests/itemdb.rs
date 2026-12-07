@@ -1,8 +1,9 @@
-use tarkov_core::itemdb::{build_item_db, ja_names, ItemSources};
+use tarkov_core::itemdb::{build_item_db, ja_names, update_prices, ItemDb, ItemSources};
 
 const ITEMS: &str = r#"{"data":{"fleaMarket":{"minPlayerLevel":15},"items":{
   "a":{"id":"a","name":"a Name","shortName":"a Short","wikiLink":"https://escapefromtarkov.fandom.com/wiki/Salewa_first_aid_kit",
        "iconLink":"https://assets.tarkov.dev/a-icon.webp","types":["meds"],"minLevelForFlea":0,"avg24hPrice":36000,"lastLowPrice":31000,"basePrice":15000,
+       "low24hPrice":29000,"high24hPrice":45000,"changeLast48hPercent":-2.5,"lastOfferCount":120,"updated":"2026-12-07T01:18:07.000Z","width":2,"height":1,
        "buyFromTrader":[{"trader":"tTher","price":37126,"priceRUB":37126,"currency":"RUB","minTraderLevel":1,"taskUnlock":"q1","buyLimit":5}],
        "sellToTrader":[{"trader":"tPrap","priceRUB":6000},{"trader":"tTher","priceRUB":7700}]},
   "b":{"id":"b","name":"b Name","shortName":"b Short","wikiLink":"https://escapefromtarkov.fandom.com/wiki/5.45x39mm_BS_gs","types":["ammo","noFlea"],"minLevelForFlea":0},
@@ -67,8 +68,12 @@ fn item_offers_barters_crafts_and_tasks() {
     assert!(tasks.contains(&("Shortage", 3, true, false)));
     assert!(tasks.contains(&("First Aid", 4, true, true)));
 
+    assert_eq!((a.low24h, a.high24h, a.change48h, a.offers), (Some(29000), Some(45000), Some(-2.5), Some(120)));
+    assert_eq!((a.price_updated.as_str(), a.slots), ("2026-12-07T01:18:07.000Z", 2));
+
     let b = db.items.iter().find(|i| i.id == "b").unwrap();
     assert_eq!(b.flea_level, None, "noFlea items cannot be bought on the flea market");
+    assert_eq!((b.avg24h, b.change48h, b.slots), (None, None, 1), "no price: no change either; size defaults to 1×1");
     assert!(!b.types.contains(&"noFlea".to_string()));
     let c = db.items.iter().find(|i| i.id == "c").unwrap();
     assert_eq!(c.flea_level, Some(25), "own requirement above the flea market level");
@@ -88,4 +93,32 @@ fn japanese_item_names() {
             ("Salewa first aid kit".to_string(), "Salewa 救急キット".to_string()),
         ]
     );
+}
+
+#[test]
+fn refreshing_prices_changes_only_the_flea_market_numbers() {
+    let mut db = build_item_db(&sources()).unwrap();
+    let before = db.clone();
+    let fresh = r#"{"data":{"items":{
+      "a":{"id":"a","avg24hPrice":40000,"lastLowPrice":38000,"low24hPrice":37000,"high24hPrice":50000,"changeLast48hPercent":11.1,"lastOfferCount":80,"updated":"2026-12-07T05:00:00.000Z","width":2,"height":1,
+           "buyFromTrader":[{"trader":"tTher","price":1,"priceRUB":1,"currency":"RUB","minTraderLevel":4}]},
+      "zzz":{"id":"zzz","avg24hPrice":5}
+    }}}"#;
+    assert_eq!(update_prices(&mut db, fresh).unwrap(), 1, "unknown ids are ignored, missing ones kept");
+    let a = db.items.iter().find(|i| i.id == "a").unwrap();
+    let old = before.items.iter().find(|i| i.id == "a").unwrap();
+    assert_eq!((a.avg24h, a.last_low, a.high24h, a.change48h, a.offers), (Some(40000), Some(38000), Some(50000), Some(11.1), Some(80)));
+    assert_eq!(a.price_updated, "2026-12-07T05:00:00.000Z");
+    assert_eq!((&a.buy, &a.barters, &a.crafts, &a.tasks, &a.sell), (&old.buy, &old.barters, &old.crafts, &old.tasks, &old.sell));
+    let c = db.items.iter().find(|i| i.id == "c").unwrap();
+    assert_eq!(c, before.items.iter().find(|i| i.id == "c").unwrap(), "items not in the new file stay as they were");
+    assert!(update_prices(&mut db, r#"{"data":{}}"#).is_err());
+}
+
+#[test]
+fn item_db_saved_before_the_price_fields_still_loads() {
+    let old = r#"{"items":[{"id":"a","name":"A","short":"A","icon":"","types":[],"flea_level":15,"avg24h":100,"last_low":90,"base_price":5,"sell":null}],"traders":[],"flea_level":15}"#;
+    let db: ItemDb = serde_json::from_str(old).unwrap();
+    let a = &db.items[0];
+    assert_eq!((a.avg24h, a.low24h, a.change48h, a.slots, db.prices_at), (Some(100), None, None, 0, 0));
 }

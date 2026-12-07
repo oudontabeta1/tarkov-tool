@@ -213,7 +213,19 @@ export interface ItemInfo {
   /** player level to buy it on the flea market; null = not sold there */
   flea_level: number | null;
   avg24h: number | null;
+  /** lowest offer at the last scan */
   last_low: number | null;
+  /** lowest / highest offer of the last 24 hours */
+  low24h?: number | null;
+  high24h?: number | null;
+  /** price change over 48 hours, percent */
+  change48h?: number | null;
+  /** offers at the last scan */
+  offers?: number | null;
+  /** when tarkov.dev updated the price (ISO 8601) */
+  price_updated?: string;
+  /** inventory cells; 0 = unknown (data saved before this field existed) */
+  slots?: number;
   base_price: number;
   buy?: TraderBuy[];
   sell: { trader: string; price_rub: number } | null;
@@ -229,6 +241,8 @@ export interface ItemDb {
   items: ItemInfo[];
   traders: TraderInfo[];
   flea_level: number;
+  /** when the prices were downloaded (Unix seconds; 0 = unknown) */
+  prices_at?: number;
 }
 export interface GameObjective {
   id: string;

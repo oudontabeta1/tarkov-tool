@@ -74,6 +74,7 @@ export default function App() {
   const [palette, setPalette] = useState(false);
   /** items database: undefined = not loaded yet (it is large, so it loads on first use), null = not synced */
   const [itemDb, setItemDb] = useState<ItemDb | null | undefined>(undefined);
+  const [refreshing, setRefreshing] = useState(false);
   const [lang, setLangState] = useState<Lang>(loadLang);
   const setLang = useCallback((l: Lang) => {
     saveLang(l);
@@ -203,6 +204,18 @@ export default function App() {
       live = false;
     };
   }, [wantItems, itemDb, setError]);
+
+  const refreshPrices = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      setItemDb(await api.refreshPrices());
+      notify({ text: trRef.current("フリマ価格を更新しました", "Flea market prices updated") });
+    } catch (e) {
+      setError(`${trRef.current("価格を更新できませんでした", "Could not update the prices")}: ${e}`);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [notify, setError]);
 
   const startSync = useCallback(async () => {
     setSyncing(true);
@@ -412,6 +425,8 @@ export default function App() {
                   onTask={openTask}
                   onSync={startSync}
                   syncing={syncing}
+                  onRefreshPrices={refreshPrices}
+                  refreshing={refreshing}
                 />
               </div>
               <div className="page" hidden={loc.tab !== "settings"}>
