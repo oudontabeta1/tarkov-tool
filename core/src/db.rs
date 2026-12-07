@@ -3,6 +3,7 @@
 use crate::gamedata::GameObjective;
 use crate::parsers::items::{Ammo, AmmoWeapon, Medical, Provision};
 use crate::parsers::quest::{Quest, Trader};
+use crate::parsers::story::StoryChapter;
 use crate::positions::{MapInfo, TaskPoint};
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -48,6 +49,8 @@ CREATE TABLE IF NOT EXISTS game_objectives(task_id TEXT PRIMARY KEY, data TEXT N
 CREATE TABLE IF NOT EXISTS task_points_pve(task_id TEXT NOT NULL, map TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS game_objectives_pve(task_id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS item_names_ja(name TEXT PRIMARY KEY, ja TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS item_db(mode TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER);
+CREATE TABLE IF NOT EXISTS story(id TEXT PRIMARY KEY, sort_no INTEGER NOT NULL, data TEXT NOT NULL);
 ";
 
 const USER_SCHEMA: &str = "
@@ -278,6 +281,43 @@ pub fn all_game_objectives(c: &Connection, mode: Mode) -> Result<HashMap<String,
         out.insert(id, serde_json::from_str(&data)?);
     }
     Ok(out)
+}
+
+pub fn save_item_db(c: &Connection, mode: Mode, db: &crate::itemdb::ItemDb) -> Result<()> {
+    c.execute(
+        "INSERT INTO item_db(mode, data, updated_at) VALUES(?1,?2,?3) ON CONFLICT(mode) DO UPDATE SET data=?2, updated_at=?3",
+        params![mode.api_name(), serde_json::to_string(db)?, now()],
+    )?;
+    Ok(())
+}
+pub fn item_db(c: &Connection, mode: Mode) -> Result<Option<crate::itemdb::ItemDb>> {
+    let data: Option<String> = c.query_row("SELECT data FROM item_db WHERE mode=?1", [mode.api_name()], |r| r.get(0)).optional()?;
+    Ok(match data {
+        Some(d) => Some(serde_json::from_str(&d)?),
+        None => None,
+    })
+}
+
+pub fn save_chapter(c: &Connection, ch: &StoryChapter, sort_no: usize) -> Result<()> {
+    c.execute(
+        "INSERT INTO story(id, sort_no, data) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET sort_no=?2, data=?3",
+        params![ch.id, sort_no as i64, serde_json::to_string(ch)?],
+    )?;
+    Ok(())
+}
+/// keep only the listed chapters, in the given order
+pub fn order_chapters(c: &Connection, ids: &[String]) -> Result<()> {
+    let all: Vec<String> = c.prepare("SELECT id FROM story")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    for id in all {
+        match ids.iter().position(|x| *x == id) {
+            Some(i) => c.execute("UPDATE story SET sort_no=?2 WHERE id=?1", params![id, i as i64])?,
+            None => c.execute("DELETE FROM story WHERE id=?1", [id])?,
+        };
+    }
+    Ok(())
+}
+pub fn all_chapters(c: &Connection) -> Result<Vec<StoryChapter>> {
+    load(c, "SELECT data FROM story ORDER BY sort_no")
 }
 
 pub fn replace_item_names_ja(c: &Connection, rows: &[(String, String)]) -> Result<()> {

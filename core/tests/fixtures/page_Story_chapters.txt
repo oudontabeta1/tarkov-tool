@@ -1,0 +1,58 @@
+'''{{PAGENAME}}''' in ''[[Escape from Tarkov]]'' are multistage quests that let players dive deep into the story and ultimately escape from Tarkov with one of four [[endings]].
+
+<table-progress-tracking table-id="25" unique-column-index="2">
+{| class="wikitable sortable stickyheader"
+!Icon
+!Chapter
+!Banner
+|-
+|style="text-align:center;"|[[File:Accidental Witness Icon.png|link=Accidental Witness]]
+|[[Accidental Witness]]
+|[[File:Accidental Witness Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:Batya Icon.png|link=Batya]]
+|[[Batya]]
+|[[File:Batya Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:Blue Fire Icon.png|link=Blue Fire]]
+|[[Blue Fire]]
+|[[File:Blue Fire Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:Boreas Icon.png|link=Boreas]]
+|[[Boreas]]
+|[[File:Boreas Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:Falling Skies Icon.png|link=Falling Skies]]
+|[[Falling Skies]]
+|[[File:Falling Skies Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:The Labyrinth Chapter Icon.png|link=The Labyrinth (story chapter)]]
+|[[The Labyrinth (story chapter)|The Labyrinth]]
+|[[File:The Labyrinth Chapter Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:The Ticket Icon.png|link=The Ticket]]
+|[[The Ticket]]
+|[[File:The Ticket Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:The Unheard Icon.png|link=The Unheard]]
+|[[The Unheard]]
+|[[File:The Unheard Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:They Are Already Here Icon.png|link=They Are Already Here]]
+|[[They Are Already Here]]
+|[[File:They Are Already Here Banner.png|450px]]
+|-
+|style="text-align:center;"|[[File:Tour Icon.png|link=Tour]]
+|[[Tour]]
+|[[File:Tour Banner.png|450px]]
+|-
+|}</table-progress-tracking>
+
+{{Navbox story chapters}}
+[[Category:Escape from Tarkov]]
+[[Category:Story chapters]]
+[[Category:Table Progress Tracking]]
+
+[[cs:Příběhové kapitoly]]
+[[fr:Chapitres de l'histoire]]
+[[ru:Сюжетные истории]]

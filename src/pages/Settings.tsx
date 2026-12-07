@@ -205,8 +205,8 @@ export default function Settings({
       <h3>{tr("Wikiとの同期", "Sync with the wiki")}</h3>
       <p>
         {tr(
-          `最終同期: ${dateLabel(data.last_sync, lang)} / タスク ${data.tasks.length}件・弾薬 ${data.ammo.length}件・食料 ${data.provisions.length}件・医薬品 ${data.medical.length}件`,
-          `Last sync: ${dateLabel(data.last_sync, lang)} / ${data.tasks.length} tasks, ${data.ammo.length} ammo, ${data.provisions.length} provisions, ${data.medical.length} medical`,
+          `最終同期: ${dateLabel(data.last_sync, lang)} / タスク ${data.tasks.length}件・ストーリー ${data.story.length}章・弾薬 ${data.ammo.length}件・食料 ${data.provisions.length}件・医薬品 ${data.medical.length}件`,
+          `Last sync: ${dateLabel(data.last_sync, lang)} / ${data.tasks.length} tasks, ${data.story.length} story chapters, ${data.ammo.length} ammo, ${data.provisions.length} provisions, ${data.medical.length} medical`,
         )}
       </p>
       <p className="muted small">
@@ -222,6 +222,7 @@ export default function Settings({
           <span className="muted small">{syncText(progress.phase, lang)}: {syncText(progress.message, lang)}</span>
         </div>
       )}
+      {data.item_db_error && <p className="bad small">{tr("アイテム検索のデータの取得エラー", "Error fetching the item search data")}: {data.item_db_error}</p>}
 
       <h3>{tr("マップの座標データ(tarkov.dev)", "Map positions (tarkov.dev)")}</h3>
       {mapData.stats ? (

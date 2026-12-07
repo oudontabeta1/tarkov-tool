@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { IconStats, MapData, PageIssue, Profile, Status, SyncProgress, SyncResult, UserState, WikiData } from "./types";
+import type { IconStats, ItemDb, MapData, PageIssue, Profile, Status, SyncProgress, SyncResult, UserState, WikiData } from "./types";
 
 export const api = {
   wikiData: () => invoke<WikiData>("get_wiki_data"),
   mapData: () => invoke<MapData>("get_map_data"),
+  itemDb: () => invoke<ItemDb | null>("get_item_db"),
   iconStats: () => invoke<IconStats>("get_icon_stats"),
   userState: () => invoke<UserState>("get_user_state"),
   issues: () => invoke<PageIssue[]>("get_issues"),

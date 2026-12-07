@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { DataContext, type DataCtx } from "./context";
 import { I18nContext, loadLang, makeI18n, profileLabel, relativeTime, saveLang, syncText, type Lang } from "./i18n";
-import type { ItemsTab, Loc, MapData, PageIssue, Profile, Status, SyncProgress, Tab, UserState, WikiData } from "./types";
+import type { ItemDb, ItemsTab, Loc, MapData, PageIssue, Profile, Status, SyncProgress, Tab, UserState, WikiData } from "./types";
 import Palette from "./components/Palette";
 import { Icon } from "./components/Icons";
 import { ToastProvider, useToast, type ToastInput } from "./components/Toast";
 import Tasks from "./pages/Tasks";
 import Raid from "./pages/Raid";
+import Story from "./pages/Story";
 import Items from "./pages/Items";
 import Settings from "./pages/Settings";
 
@@ -22,10 +23,12 @@ export interface Actions {
 }
 
 const TABS: [Tab, string, string][] = [
-  ["tasks", "タスク", "Tasks"], ["raid", "レイド・地図", "Raid & map"], ["items", "アイテム", "Items"], ["settings", "設定", "Settings"],
+  ["tasks", "タスク", "Tasks"], ["raid", "レイド・地図", "Raid & map"], ["story", "ストーリー", "Story"], ["items", "アイテム", "Items"], ["settings", "設定", "Settings"],
 ];
 const EMPTY_USER: UserState = { status: {}, tags: [], task_tags: {}, progress: {} };
-const DEFAULT_LOC: Loc = { tab: "tasks", taskId: null, itemsTab: "ammo", itemQuery: "", map: "Customs", mapMode: "planned", mapTask: null };
+const DEFAULT_LOC: Loc = {
+  tab: "tasks", taskId: null, itemsTab: "search", itemQuery: "", map: "Customs", mapMode: "planned", mapTask: null, storyId: null, itemId: null,
+};
 const LAST_LOC_KEY = "lastLoc";
 
 /** Turns queued notices into toasts (App itself sits outside the ToastProvider). */
@@ -69,6 +72,8 @@ export default function App() {
   const setError = useCallback((text: string) => notify({ text, kind: "error" }), [notify]);
   const drained = useCallback(() => setNotices([]), []);
   const [palette, setPalette] = useState(false);
+  /** items database: undefined = not loaded yet (it is large, so it loads on first use), null = not synced */
+  const [itemDb, setItemDb] = useState<ItemDb | null | undefined>(undefined);
   const [lang, setLangState] = useState<Lang>(loadLang);
   const setLang = useCallback((l: Lang) => {
     saveLang(l);
@@ -114,7 +119,7 @@ export default function App() {
         e.preventDefault();
         setPalette(true);
       } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key) && Number(e.key) <= TABS.length) {
-        // 1-4: switch tabs
+        // 1-5: switch tabs
         e.preventDefault();
         go({ tab: TABS[Number(e.key) - 1][0] });
       } else if ((e.altKey && e.key === "ArrowLeft") || e.key === "BrowserBack") {
@@ -159,6 +164,8 @@ export default function App() {
       setMapData(md);
       setUser(u);
       setIssues(i);
+      // after a sync or a profile switch: load the items again the next time they are needed
+      setItemDb(undefined);
     } catch (e) {
       setError(String(e));
     }
@@ -180,6 +187,22 @@ export default function App() {
       subs.forEach((p) => p.then((un) => un()));
     };
   }, [reload, notify, setError]);
+
+  const wantItems = palette || (loc.tab === "items" && loc.itemsTab === "search");
+  useEffect(() => {
+    if (!wantItems || itemDb !== undefined) return;
+    let live = true;
+    api
+      .itemDb()
+      .then((d) => live && setItemDb(d))
+      .catch((e) => {
+        setError(String(e));
+        if (live) setItemDb(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [wantItems, itemDb, setError]);
 
   const startSync = useCallback(async () => {
     setSyncing(true);
@@ -297,6 +320,8 @@ export default function App() {
   const empty = data !== null && data.tasks.length === 0;
   const openTask = useCallback((id: string) => go({ tab: "tasks", taskId: id }), [go]);
   const openItem = useCallback((tab: ItemsTab, name: string) => go({ tab: "items", itemsTab: tab, itemQuery: name }), [go]);
+  const openItemId = useCallback((id: string) => go({ tab: "items", itemsTab: "search", itemId: id }), [go]);
+  const openStory = useCallback((id: string) => go({ tab: "story", storyId: id }), [go]);
 
   return (
     <I18nContext.Provider value={i18n}>
@@ -371,8 +396,23 @@ export default function App() {
                   active={loc.tab === "raid"}
                 />
               </div>
+              <div className="page" hidden={loc.tab !== "story"}>
+                <Story chapters={data.story} user={user} actions={actions} selected={loc.storyId} onSelect={openStory} />
+              </div>
               <div className="page" hidden={loc.tab !== "items"}>
-                <Items data={data} tab={loc.itemsTab} onTab={(t) => go({ itemsTab: t })} seed={loc.itemQuery} />
+                <Items
+                  data={data}
+                  tab={loc.itemsTab}
+                  onTab={(t) => go({ itemsTab: t })}
+                  seed={loc.itemQuery}
+                  itemDb={itemDb}
+                  itemId={loc.itemId}
+                  onItem={openItemId}
+                  onOpenTab={openItem}
+                  onTask={openTask}
+                  onSync={startSync}
+                  syncing={syncing}
+                />
               </div>
               <div className="page" hidden={loc.tab !== "settings"}>
                 <Settings lang={lang} onLang={setLang} profile={profile} onProfile={changeProfile} onResetProfile={resetProfile} user={user} actions={actions} data={data} mapData={mapData} issues={issues} syncing={syncing} progress={progress} onSync={startSync} />
@@ -381,7 +421,9 @@ export default function App() {
           )}
         </main>
 
-        {palette && data && <Palette data={data} onTask={openTask} onItem={openItem} onClose={() => setPalette(false)} />}
+        {palette && data && (
+          <Palette data={data} itemDb={itemDb ?? null} onTask={openTask} onItem={openItem} onItemId={openItemId} onStory={openStory} onClose={() => setPalette(false)} />
+        )}
       </div>
     </DataContext.Provider>
     </ToastProvider>

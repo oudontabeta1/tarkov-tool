@@ -6,9 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tarkov_core::db::{self, IconStats, Mode, PageIssue, UserState};
 use tarkov_core::gamedata::GameObjective;
+use tarkov_core::itemdb::ItemDb;
 use tarkov_core::parsers::items::{Ammo, AmmoWeapon, Medical, Provision};
 use std::collections::HashMap;
 use tarkov_core::parsers::quest::{Quest, Trader};
+use tarkov_core::parsers::story::StoryChapter;
 use tarkov_core::positions::{MapInfo, TaskPoint};
 use tarkov_core::sync;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -82,6 +84,9 @@ struct WikiData {
     /// English item name (wiki title or in-game name) -> Japanese name
     item_ja: HashMap<String, String>,
     item_names_error: Option<String>,
+    /// main story chapters in wiki order
+    story: Vec<StoryChapter>,
+    item_db_error: Option<String>,
 }
 
 #[tauri::command]
@@ -104,7 +109,20 @@ async fn get_wiki_data(state: State<'_, AppState>) -> CmdResult<WikiData> {
         },
         item_ja: db::item_names_ja(&c).map_err(err)?,
         item_names_error: db::meta_get(&c, "item_names_last_error").map_err(err)?.filter(|e| !e.is_empty()),
+        story: db::all_chapters(&c).map_err(err)?,
+        item_db_error: db::meta_get(&c, "item_db_last_error").map_err(err)?.filter(|e| !e.is_empty()),
     })
+}
+
+/// All items with offers, barters, crafts and prices for the selected profile's game mode
+/// (PvE falls back to the PvP data until it is synced). `None` before the first sync.
+#[tauri::command]
+async fn get_item_db(state: State<'_, AppState>) -> CmdResult<Option<ItemDb>> {
+    let c = db::open_wiki(&state.wiki()).map_err(err)?;
+    match db::item_db(&c, state.mode()).map_err(err)? {
+        Some(d) => Ok(Some(d)),
+        None => db::item_db(&c, Mode::Regular).map_err(err),
+    }
 }
 
 #[tauri::command]
@@ -371,6 +389,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_wiki_data,
+            get_item_db,
             get_issues,
             get_icon_stats,
             get_map_data,

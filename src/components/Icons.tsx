@@ -57,6 +57,29 @@ export function ItemIcon({ file, name, size = 28 }: { file?: string | null; name
   );
 }
 
+/** Icon from a full URL (tarkov.dev item images); an empty box until (or unless) it loads. */
+export function UrlIcon({ src, size = 28, alt = "" }: { src?: string | null; size?: number; alt?: string }) {
+  const [state, setState] = useState<"wait" | "ok" | "bad">("wait");
+  return (
+    <span className="icon-wrap" style={{ width: size, height: size }}>
+      {state !== "ok" && <span className="icon ph" />}
+      {src && state !== "bad" && (
+        <img
+          key={src}
+          src={src}
+          alt={alt}
+          loading="lazy"
+          className="icon"
+          style={{ width: size, height: size }}
+          hidden={state !== "ok"}
+          onLoad={() => setState("ok")}
+          onError={() => setState("bad")}
+        />
+      )}
+    </span>
+  );
+}
+
 const hue = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 
 /** Trader portrait; initials on a coloured disc until (or unless) the wiki icon loads. */

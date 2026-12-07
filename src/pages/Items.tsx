@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ItemIcon } from "../components/Icons";
 import SortTable, { type Col } from "../components/SortTable";
 import WikiLink from "../components/WikiLink";
-import type { Ammo, ItemsTab, Medical, Provision, WikiData } from "../types";
+import type { Ammo, ItemDb, ItemsTab, Medical, Provision, WikiData } from "../types";
+import ItemSearch from "./ItemSearch";
 import { useI18n, type I18n } from "../i18n";
 import { fmt, fuzzyScore } from "../util";
 import { effectJa, medJa, noteJa, sourceJa } from "../translate";
@@ -37,12 +38,27 @@ function NameCell({ name, extra }: { name: string; extra?: ReactNode }) {
   );
 }
 
-export default function Items({ data, tab, onTab, seed }: { data: WikiData; tab: Tab; onTab: (t: Tab) => void; seed: string }) {
+export default function Items({
+  data, tab, onTab, seed, itemDb, itemId, onItem, onOpenTab, onTask, onSync, syncing,
+}: {
+  data: WikiData;
+  tab: Tab;
+  onTab: (t: Tab) => void;
+  seed: string;
+  itemDb: ItemDb | null | undefined;
+  itemId: string | null;
+  onItem: (id: string) => void;
+  onOpenTab: (tab: Tab, name: string) => void;
+  onTask: (id: string) => void;
+  onSync: () => void;
+  syncing: boolean;
+}) {
   const { tr } = useI18n();
   return (
     <div className="items">
       <div className="subtabs">
         {([
+          ["search", tr("アイテム検索", "Item search")],
           ["ammo", `${tr("弾薬", "Ammo")} (${data.ammo.length})`],
           ["food", `${tr("食料・飲料", "Provisions")} (${data.provisions.length})`],
           ["medical", `${tr("医薬品", "Medical")} (${data.medical.length})`],
@@ -50,6 +66,9 @@ export default function Items({ data, tab, onTab, seed }: { data: WikiData; tab:
           <button key={k} className={tab === k ? "active" : ""} onClick={() => onTab(k)}>{l}</button>
         ))}
       </div>
+      {tab === "search" && (
+        <ItemSearch db={itemDb} data={data} selected={itemId} onSelect={onItem} onOpenTab={onOpenTab} onTask={onTask} onSync={onSync} syncing={syncing} />
+      )}
       {tab === "ammo" && <AmmoTab data={data} seed={seed} />}
       {tab === "food" && <FoodTab rows={data.provisions} seed={seed} />}
       {tab === "medical" && <MedicalTab rows={data.medical} seed={seed} />}
