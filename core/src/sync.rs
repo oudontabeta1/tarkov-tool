@@ -16,9 +16,8 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-const TASKS_URL: &str = "https://json.tarkov.dev/regular/tasks";
-const TASKS_EN_URL: &str = "https://json.tarkov.dev/regular/tasks_en";
-const TASKS_JA_URL: &str = "https://json.tarkov.dev/regular/tasks_ja";
+/// json.tarkov.dev; tasks are fetched per game mode (`<base>/<mode>/tasks`)
+const TARKOV_DEV: &str = "https://json.tarkov.dev";
 const ITEMS_URL: &str = "https://json.tarkov.dev/regular/items";
 const ITEMS_EN_URL: &str = "https://json.tarkov.dev/regular/items_en";
 const ITEMS_JA_URL: &str = "https://json.tarkov.dev/regular/items_ja";
@@ -291,28 +290,35 @@ fn lock(db: &Mutex<Connection>) -> Result<std::sync::MutexGuard<'_, Connection>>
     db.lock().map_err(|_| anyhow!("database lock poisoned"))
 }
 
-/// Quest positions (tarkov.dev JSON), the game's objective lists (English / Japanese) and map
-/// display settings. Needs the quests to be in the DB already.
-async fn sync_positions(client: &Client, db: &Mutex<Connection>) -> Result<positions::PointStats> {
+/// Map display settings (shared by every game mode).
+async fn sync_map_info(client: &Client, db: &Mutex<Connection>) -> Result<()> {
     let maps_json = client.get_text(MAPS_CONFIG_URL).await?;
-    let tasks_json = client.get_text(TASKS_URL).await?;
-    let en_json = client.get_text(TASKS_EN_URL).await.ok();
     let infos = positions::parse_map_configs(&maps_json);
     if infos.is_empty() {
         return Err(anyhow!("map settings could not be read (maps.json changed?)"));
     }
+    db::replace_map_info(&*lock(db)?, &infos)
+}
+
+/// Quest positions and the game's objective lists (English / Japanese) of one game mode
+/// (tarkov.dev JSON). Needs the quests to be in the DB already.
+async fn sync_positions(client: &Client, db: &Mutex<Connection>, mode: db::Mode) -> Result<positions::PointStats> {
+    let url = |name: &str| format!("{TARKOV_DEV}/{}/{name}", mode.api_name());
+    let tasks_json = client.get_text(&url("tasks")).await?;
+    let en_json = client.get_text(&url("tasks_en")).await.ok();
     let known: std::collections::HashSet<String> = {
         let conn = lock(db)?;
         db::all_quests(&conn)?.into_iter().map(|q| q.id).collect()
     };
     let (points, stats) = positions::parse_task_points(&tasks_json, en_json.as_deref(), Some(&known))?;
-    let ja_json = client.get_text(TASKS_JA_URL).await.ok();
+    let ja_json = client.get_text(&url("tasks_ja")).await.ok();
     let objectives = gamedata::parse_game_objectives(&tasks_json, en_json.as_deref(), ja_json.as_deref(), Some(&known))?;
     let conn = lock(db)?;
-    db::replace_game_objectives(&conn, &objectives)?;
-    db::replace_map_info(&conn, &infos)?;
-    db::replace_task_points(&conn, &points)?;
-    db::meta_set(&conn, "points_stats", &serde_json::to_string(&stats)?)?;
+    db::replace_game_objectives(&conn, mode, &objectives)?;
+    db::replace_task_points(&conn, mode, &points)?;
+    if mode == db::Mode::Regular {
+        db::meta_set(&conn, "points_stats", &serde_json::to_string(&stats)?)?;
+    }
     Ok(stats)
 }
 
@@ -468,11 +474,20 @@ pub async fn run<P: Fn(Progress)>(wiki_db: &Path, contact: &str, progress: P) ->
     }
     // 4a. quest positions (an extra source: a failure here must not abort the wiki sync)
     step("位置情報", "タスクの座標を取得中");
-    let pos_error = match sync_positions(&client, &db).await {
-        Ok(_) => String::new(),
+    let pos_error = match sync_map_info(&client, &db).await {
+        Ok(()) => match sync_positions(&client, &db, db::Mode::Regular).await {
+            Ok(_) => String::new(),
+            Err(e) => format!("{e:#}"),
+        },
         Err(e) => format!("{e:#}"),
     };
     db::meta_set(&*lock(&db)?, "points_last_error", &pos_error)?;
+    step("位置情報", "PvE のタスクデータを取得中");
+    let pve_error = match sync_positions(&client, &db, db::Mode::Pve).await {
+        Ok(_) => String::new(),
+        Err(e) => format!("{e:#}"),
+    };
+    db::meta_set(&*lock(&db)?, "points_pve_last_error", &pve_error)?;
     step("日本語名", "アイテムの日本語名を取得中");
     let names_error = match sync_item_names(&client, &db).await {
         Ok(_) => String::new(),

@@ -1,8 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { api } from "../api";
 import type { Actions } from "../App";
-import { dateLabel, syncText, useI18n, type Lang } from "../i18n";
-import type { IconStats, MapData, PageIssue, SyncProgress, UserState, WikiData } from "../types";
+import { dateLabel, profileLabel, syncText, useI18n, type Lang } from "../i18n";
+import { PROFILES, type IconStats, type MapData, type PageIssue, type Profile, type SyncProgress, type UserState, type WikiData } from "../types";
 
 /** "Ctrl+Shift+T" style name of a key press, or null while only modifiers are held. */
 function comboOf(e: KeyboardEvent): string | null {
@@ -71,6 +71,46 @@ function HotkeySetting() {
   );
 }
 
+/** Progress profiles: pick one, or reset one (any of them, after a confirmation). */
+function ProfileSetting({ profile, onProfile, onReset }: { profile: Profile; onProfile: (p: Profile) => void; onReset: (p: Profile) => void }) {
+  const { lang, tr } = useI18n();
+  return (
+    <>
+      <h3>{tr("プロファイル", "Profile")}</h3>
+      <p className="muted small">
+        {tr(
+          "タスクの状態・目標の進捗・タグ・レイド記録を、プロファイルごとに別々に保存します。PvE では、目標の必要数や地図の地点も PvE 版のデータを使います。",
+          "Task states, objective progress, tags and the raid log are kept separately per profile. PvE also uses the PvE game data for objective counts and map points.",
+        )}
+      </p>
+      <ul className="profile-list">
+        {PROFILES.map((p) => (
+          <li key={p} className={p === profile ? "on" : ""}>
+            <label>
+              <input type="radio" name="profile" checked={p === profile} onChange={() => onProfile(p)} />
+              {profileLabel(p, lang)}
+              {p === profile && <span className="muted small">{tr("使用中", "in use")}</span>}
+            </label>
+            <button
+              className="small-btn danger"
+              onClick={() =>
+                confirm(
+                  tr(
+                    `「${profileLabel(p, lang)}」の進行をリセットしますか?\nタスクの状態・目標の進捗・タグ・レイド記録が消えます。元に戻せません。`,
+                    `Reset the ${profileLabel(p, lang)} profile?\nTask states, objective progress, tags and the raid log are deleted. This cannot be undone.`,
+                  ),
+                ) && onReset(p)
+              }
+            >
+              {tr("リセット", "Reset")}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** Tags: name, colour, how many tasks use it, delete. */
 function TagManager({ user, actions }: { user: UserState; actions: Actions }) {
   const { tr } = useI18n();
@@ -84,7 +124,7 @@ function TagManager({ user, actions }: { user: UserState; actions: Actions }) {
         <ul className="tag-admin">
           {user.tags.map((g) => (
             <li key={g.id}>
-              <span className="chip" style={{ borderColor: g.color, color: g.color }}>{g.name}</span>
+              <span className="chip tag" style={{ ["--tag" as string]: g.color }}>{g.name}</span>
               <span className="muted small">{tr(`${uses(g.id)} 件のタスク`, `${uses(g.id)} tasks`)}</span>
               <button
                 className="small-btn danger"
@@ -101,10 +141,13 @@ function TagManager({ user, actions }: { user: UserState; actions: Actions }) {
 }
 
 export default function Settings({
-  lang, onLang, user, actions, data, mapData, issues, syncing, progress, onSync,
+  lang, onLang, profile, onProfile, onResetProfile, user, actions, data, mapData, issues, syncing, progress, onSync,
 }: {
   lang: Lang;
   onLang: (l: Lang) => void;
+  profile: Profile;
+  onProfile: (p: Profile) => void;
+  onResetProfile: (p: Profile) => void;
   user: UserState;
   actions: Actions;
   data: WikiData;
@@ -137,6 +180,8 @@ export default function Settings({
 
   return (
     <div className="settings pad">
+      <ProfileSetting profile={profile} onProfile={onProfile} onReset={onResetProfile} />
+
       <h3>言語 / Language</h3>
       <div className="row">
         <select value={lang} onChange={(e) => onLang(e.target.value as Lang)}>
@@ -195,6 +240,7 @@ export default function Settings({
         <p className="muted small">{tr("まだ取得していません。「Wikiから同期」を実行してください。", "Not fetched yet. Run “Sync from wiki”.")}</p>
       )}
       {mapData.last_error && <p className="bad small">{tr("前回の取得エラー", "Last error")}: {mapData.last_error}</p>}
+      {mapData.pve_error && <p className="bad small">{tr("PvE データの取得エラー", "Error fetching the PvE data")}: {mapData.pve_error}</p>}
 
       <h3>{tr("アイコンの状態", "Icons")}</h3>
       {icons ? (

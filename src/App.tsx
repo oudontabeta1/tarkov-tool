@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { DataContext, type DataCtx } from "./context";
-import { I18nContext, loadLang, makeI18n, relativeTime, saveLang, syncText, type Lang } from "./i18n";
-import type { ItemsTab, Loc, MapData, PageIssue, Status, SyncProgress, Tab, UserState, WikiData } from "./types";
+import { I18nContext, loadLang, makeI18n, profileLabel, relativeTime, saveLang, syncText, type Lang } from "./i18n";
+import type { ItemsTab, Loc, MapData, PageIssue, Profile, Status, SyncProgress, Tab, UserState, WikiData } from "./types";
 import Palette from "./components/Palette";
+import { Icon } from "./components/Icons";
 import { ToastProvider, useToast, type ToastInput } from "./components/Toast";
 import Tasks from "./pages/Tasks";
 import Raid from "./pages/Raid";
@@ -53,13 +54,14 @@ function startLoc(): Loc {
   }
 }
 const START = startLoc();
-const NO_MAP_DATA: MapData = { maps: [], points: [], stats: null, last_error: null };
+const NO_MAP_DATA: MapData = { maps: [], points: [], stats: null, last_error: null, pve_error: null };
 
 export default function App() {
   const [data, setData] = useState<WikiData | null>(null);
   const [user, setUser] = useState<UserState>(EMPTY_USER);
   const [issues, setIssues] = useState<PageIssue[]>([]);
   const [mapData, setMapData] = useState<MapData>(NO_MAP_DATA);
+  const [profile, setProfileState] = useState<Profile>("pvp");
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [notices, setNotices] = useState<ToastInput[]>([]);
@@ -151,7 +153,8 @@ export default function App() {
 
   const reload = useCallback(async () => {
     try {
-      const [d, u, i, md] = await Promise.all([api.wikiData(), api.userState(), api.issues(), api.mapData()]);
+      const [d, u, i, md, p] = await Promise.all([api.wikiData(), api.userState(), api.issues(), api.mapData(), api.profile()]);
+      setProfileState(p);
       setData(d);
       setMapData(md);
       setUser(u);
@@ -188,6 +191,32 @@ export default function App() {
       setError(String(e));
     }
   }, [setError]);
+
+  // switching profile changes both the progress and (PvE) the game data: load everything again
+  const changeProfile = useCallback(
+    async (p: Profile) => {
+      try {
+        await api.setProfile(p);
+        await reload();
+        notify({ text: trRef.current(`プロファイルを「${profileLabel(p, "ja")}」に切り替えました`, `Switched to the ${profileLabel(p, "en")} profile`) });
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [reload, notify, setError],
+  );
+  const resetProfile = useCallback(
+    async (p: Profile) => {
+      try {
+        await api.resetProfile(p);
+        if (p === profile) await reloadUser();
+        notify({ text: trRef.current(`「${profileLabel(p, "ja")}」の進行をリセットしました`, `Reset the ${profileLabel(p, "en")} profile`) });
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [profile, reloadUser, notify, setError],
+  );
 
   const actions: Actions = {
     setStatus: async (id, s) => {
@@ -288,8 +317,15 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <button className="searchbtn" onClick={() => setPalette(true)}>🔍 {tr("検索", "Search")} <kbd>Ctrl+K</kbd></button>
+          <button className="searchbtn" onClick={() => setPalette(true)}><Icon name="search" /> {tr("検索", "Search")} <kbd>Ctrl+K</kbd></button>
           <div className="spacer" />
+          <button
+            className={`profile-chip p-${profile}`}
+            title={tr("プロファイル(クリックで設定画面へ)", "Profile (click for Settings)")}
+            onClick={() => go({ tab: "settings" })}
+          >
+            {profileLabel(profile, lang)}
+          </button>
           <button
             className={`sync-chip ${syncing ? "busy" : ""}`}
             title={tr("同期の状態(クリックで設定画面へ)", "Sync status (click for Settings)")}
@@ -297,8 +333,8 @@ export default function App() {
           >
             {syncing
               ? progress
-                ? `⟳ ${syncText(progress.phase, lang)}${progress.total ? ` ${progress.done}/${progress.total}` : ""}`
-                : `⟳ ${tr("同期を開始中…", "Starting sync…")}`
+                ? <><Icon name="sync" /> {syncText(progress.phase, lang)}{progress.total ? ` ${progress.done}/${progress.total}` : ""}</>
+                : <><Icon name="sync" /> {tr("同期を開始中…", "Starting sync…")}</>
               : `${tr("最終同期", "Synced")}: ${relativeTime(data?.last_sync ?? null, lang)}`}
           </button>
         </header>
@@ -339,7 +375,7 @@ export default function App() {
                 <Items data={data} tab={loc.itemsTab} onTab={(t) => go({ itemsTab: t })} seed={loc.itemQuery} />
               </div>
               <div className="page" hidden={loc.tab !== "settings"}>
-                <Settings lang={lang} onLang={setLang} user={user} actions={actions} data={data} mapData={mapData} issues={issues} syncing={syncing} progress={progress} onSync={startSync} />
+                <Settings lang={lang} onLang={setLang} profile={profile} onProfile={changeProfile} onResetProfile={resetProfile} user={user} actions={actions} data={data} mapData={mapData} issues={issues} syncing={syncing} progress={progress} onSync={startSync} />
               </div>
             </>
           )}

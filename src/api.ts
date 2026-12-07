@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { IconStats, MapData, PageIssue, Status, SyncProgress, SyncResult, UserState, WikiData } from "./types";
+import type { IconStats, MapData, PageIssue, Profile, Status, SyncProgress, SyncResult, UserState, WikiData } from "./types";
 
 export const api = {
   wikiData: () => invoke<WikiData>("get_wiki_data"),
@@ -14,6 +14,9 @@ export const api = {
   toggleTaskTag: (taskId: string, tagId: number) => invoke<void>("toggle_task_tag", { taskId, tagId }),
   finishRaid: (map: string, done: string[]) => invoke<void>("finish_raid", { map, done }),
   setProgress: (taskId: string, key: string, count: number) => invoke<void>("set_objective_progress", { taskId, key, count }),
+  profile: () => invoke<Profile>("get_profile"),
+  setProfile: (profile: Profile) => invoke<void>("set_profile", { profile }),
+  resetProfile: (profile: Profile) => invoke<void>("reset_profile", { profile }),
   hotkey: () => invoke<string>("get_hotkey"),
   setHotkey: (key: string) => invoke<void>("set_hotkey", { key }),
   onHotkeyShown: (fn: () => void) => listen("hotkey-shown", () => fn()),

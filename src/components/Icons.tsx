@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { DataContext } from "../context";
 
@@ -74,5 +74,37 @@ export function TraderAvatar({ name, size = 26 }: { name: string; size?: number 
       )}
       {known && <WikiImage key={icon} file={icon!} size={size} className="avatar" alt={name} title={name} onLoaded={() => setLoaded(true)} />}
     </span>
+  );
+}
+
+/** line icons (stroke = currentColor), used instead of emoji */
+const PATHS: Record<string, ReactNode> = {
+  search: (<><circle cx="11" cy="11" r="7" /><path d="M16.5 16.5 21 21" /></>),
+  pin: (<><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></>),
+  map: (<><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>),
+  globe: (<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z" /></>),
+  lock: (<><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>),
+  sync: (<><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4" /><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4" /></>),
+};
+export type IconName = "search" | "pin" | "map" | "globe" | "lock" | "sync";
+
+export function Icon({ name, size = 14, label }: { name: IconName; size?: number; label?: string }) {
+  return (
+    <svg
+      className="ui-icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      {PATHS[name]}
+    </svg>
   );
 }

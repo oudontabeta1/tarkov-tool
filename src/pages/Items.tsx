@@ -178,8 +178,8 @@ function FoodTab({ rows, seed }: { rows: Provision[]; seed: string }) {
     { key: "use", label: tr("使用時間(s)", "Use time (s)"), get: (r) => r.use_time, num: true },
     { key: "buffs", label: tr("バフ", "Buffs"), get: (r) => r.buffs || null, render: (r) => <span className="pre">{r.buffs ? ja(r.buffs, effectJa) : "–"}</span> },
     { key: "debuffs", label: tr("デバフ", "Debuffs"), get: (r) => r.debuffs || null, render: (r) => <span className="pre">{r.debuffs ? ja(r.debuffs, effectJa) : "–"}</span> },
-    { key: "barter", label: tr("物々交換", "Barter"), get: (r) => (r.barter ? 1 : 0), render: (r) => (r.barter ? "✔" : "–") },
-    { key: "craft", label: tr("クラフト", "Craft"), get: (r) => (r.craft ? 1 : 0), render: (r) => (r.craft ? "✔" : "–") },
+    { key: "barter", label: tr("物々交換", "Barter"), get: (r) => (r.barter ? 1 : 0), render: (r) => (r.barter ? "✓" : "–") },
+    { key: "craft", label: tr("クラフト", "Craft"), get: (r) => (r.craft ? 1 : 0), render: (r) => (r.craft ? "✓" : "–") },
     { key: "notes", label: tr("タスクでの用途", "Used in tasks"), get: (r) => r.notes.join(" ") || null, render: (r) => <span className="pre">{r.notes.map((n) => ja(n, noteJa)).join("\n") || "–"}</span> },
   ];
   return (

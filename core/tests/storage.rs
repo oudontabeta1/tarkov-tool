@@ -130,8 +130,35 @@ fn wiki_db_game_objectives_and_item_names() {
     let c = db::open_wiki(&path).unwrap();
     let mut m = std::collections::HashMap::new();
     m.insert("debut".to_string(), vec![GameObjective { id: "o1".into(), kind: "kill".into(), count: Some(5), ..Default::default() }]);
-    db::replace_game_objectives(&c, &m).unwrap();
-    assert_eq!(db::all_game_objectives(&c).unwrap(), m);
+    db::replace_game_objectives(&c, db::Mode::Regular, &m).unwrap();
+    assert_eq!(db::all_game_objectives(&c, db::Mode::Regular).unwrap(), m);
+    // PvE data is kept apart from the PvP data
+    assert!(db::all_game_objectives(&c, db::Mode::Pve).unwrap().is_empty());
+    let mut pve = std::collections::HashMap::new();
+    pve.insert("debut".to_string(), vec![GameObjective { id: "o1".into(), kind: "kill".into(), count: Some(3), ..Default::default() }]);
+    db::replace_game_objectives(&c, db::Mode::Pve, &pve).unwrap();
+    assert_eq!(db::all_game_objectives(&c, db::Mode::Pve).unwrap(), pve);
+    assert_eq!(db::all_game_objectives(&c, db::Mode::Regular).unwrap(), m);
     db::replace_item_names_ja(&c, &[("Salewa first aid kit".into(), "Salewa 救急キット".into())]).unwrap();
     assert_eq!(db::item_names_ja(&c).unwrap()["Salewa first aid kit"], "Salewa 救急キット");
+}
+
+#[test]
+fn reset_user_clears_progress_but_keeps_settings() {
+    let path = tmp("user_reset.db");
+    let c = db::open_user(&path).unwrap();
+    db::set_status(&c, "debut", "planned").unwrap();
+    db::set_objective_progress(&c, "debut", "o1", 2).unwrap();
+    db::create_tag(&c, "key", "#fff").unwrap();
+    let tag = db::user_state(&c).unwrap().tags[0].id;
+    db::toggle_task_tag(&c, "debut", tag).unwrap();
+    db::finish_raid(&c, "Customs", &["debut".to_string()]).unwrap();
+    db::setting_set(&c, "hotkey", "Ctrl+Shift+T").unwrap();
+
+    db::reset_user(&c).unwrap();
+    let u = db::user_state(&c).unwrap();
+    assert!(u.status.is_empty() && u.progress.is_empty() && u.tags.is_empty() && u.task_tags.is_empty());
+    let raids: i64 = c.query_row("SELECT count(*) FROM raid_log", [], |r| r.get(0)).unwrap();
+    assert_eq!(raids, 0);
+    assert_eq!(db::setting_get(&c, "hotkey").unwrap().as_deref(), Some("Ctrl+Shift+T"));
 }

@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS task_points(task_id TEXT NOT NULL, map TEXT NOT NULL,
 CREATE INDEX IF NOT EXISTS task_points_task ON task_points(task_id);
 CREATE TABLE IF NOT EXISTS images(name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS game_objectives(task_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS task_points_pve(task_id TEXT NOT NULL, map TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS game_objectives_pve(task_id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS item_names_ja(name TEXT PRIMARY KEY, ja TEXT NOT NULL);
 ";
 
@@ -58,6 +60,35 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS obj_progress(task_id TEXT NOT NULL, obj_key TEXT NOT NULL, count INTEGER NOT NULL,
   PRIMARY KEY(task_id, obj_key));
 ";
+
+/// Game mode of the tarkov.dev data (task objectives and map points differ between PvP and PvE).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Regular,
+    Pve,
+}
+
+impl Mode {
+    /// path segment on json.tarkov.dev
+    pub fn api_name(self) -> &'static str {
+        match self {
+            Mode::Regular => "regular",
+            Mode::Pve => "pve",
+        }
+    }
+    fn points_table(self) -> &'static str {
+        match self {
+            Mode::Regular => "task_points",
+            Mode::Pve => "task_points_pve",
+        }
+    }
+    fn objectives_table(self) -> &'static str {
+        match self {
+            Mode::Regular => "game_objectives",
+            Mode::Pve => "game_objectives_pve",
+        }
+    }
+}
 
 pub fn open_wiki(path: &Path) -> Result<Connection> {
     open(path, WIKI_SCHEMA)
@@ -218,29 +249,31 @@ pub fn all_map_info(c: &Connection) -> Result<Vec<MapInfo>> {
     load(c, "SELECT data FROM map_info ORDER BY name")
 }
 
-pub fn replace_task_points(c: &Connection, rows: &[TaskPoint]) -> Result<()> {
-    c.execute("DELETE FROM task_points", [])?;
-    let mut st = c.prepare("INSERT INTO task_points(task_id, map, data) VALUES(?1,?2,?3)")?;
+pub fn replace_task_points(c: &Connection, mode: Mode, rows: &[TaskPoint]) -> Result<()> {
+    let t = mode.points_table();
+    c.execute(&format!("DELETE FROM {t}"), [])?;
+    let mut st = c.prepare(&format!("INSERT INTO {t}(task_id, map, data) VALUES(?1,?2,?3)"))?;
     for p in rows {
         st.execute(params![p.task_id, p.map, serde_json::to_string(p)?])?;
     }
     Ok(())
 }
-pub fn all_task_points(c: &Connection) -> Result<Vec<TaskPoint>> {
-    load(c, "SELECT data FROM task_points ORDER BY rowid")
+pub fn all_task_points(c: &Connection, mode: Mode) -> Result<Vec<TaskPoint>> {
+    load(c, &format!("SELECT data FROM {} ORDER BY rowid", mode.points_table()))
 }
 
-pub fn replace_game_objectives(c: &Connection, rows: &HashMap<String, Vec<GameObjective>>) -> Result<()> {
-    c.execute("DELETE FROM game_objectives", [])?;
-    let mut st = c.prepare("INSERT INTO game_objectives(task_id, data) VALUES(?1,?2)")?;
+pub fn replace_game_objectives(c: &Connection, mode: Mode, rows: &HashMap<String, Vec<GameObjective>>) -> Result<()> {
+    let t = mode.objectives_table();
+    c.execute(&format!("DELETE FROM {t}"), [])?;
+    let mut st = c.prepare(&format!("INSERT INTO {t}(task_id, data) VALUES(?1,?2)"))?;
     for (id, list) in rows {
         st.execute(params![id, serde_json::to_string(list)?])?;
     }
     Ok(())
 }
-pub fn all_game_objectives(c: &Connection) -> Result<HashMap<String, Vec<GameObjective>>> {
+pub fn all_game_objectives(c: &Connection, mode: Mode) -> Result<HashMap<String, Vec<GameObjective>>> {
     let mut out = HashMap::new();
-    for r in c.prepare("SELECT task_id, data FROM game_objectives")?.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+    for r in c.prepare(&format!("SELECT task_id, data FROM {}", mode.objectives_table()))?.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (id, data) = r?;
         out.insert(id, serde_json::from_str(&data)?);
     }
@@ -456,6 +489,18 @@ pub fn finish_raid(c: &Connection, map: &str, done: &[String]) -> Result<()> {
         c.execute("INSERT OR IGNORE INTO raid_done(raid_id, task_id) VALUES(?1,?2)", params![raid, t])?;
         set_status(c, t, "done")?;
     }
+    Ok(())
+}
+
+/// Forget all progress of a profile: statuses, objective progress, tags and the raid log.
+/// Settings stay.
+pub fn reset_user(c: &Connection) -> Result<()> {
+    c.execute_batch(
+        "BEGIN;
+         DELETE FROM task_state; DELETE FROM obj_progress; DELETE FROM task_tags; DELETE FROM tags;
+         DELETE FROM raid_done; DELETE FROM raid_log;
+         COMMIT;",
+    )?;
     Ok(())
 }
 

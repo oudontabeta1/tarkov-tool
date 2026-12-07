@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Actions } from "../App";
-import { ItemIcon, TraderAvatar } from "../components/Icons";
+import { Icon, ItemIcon, TraderAvatar } from "../components/Icons";
 import ObjectiveList from "../components/ObjectiveList";
 import { MoneyIcon, RepLine, SkillIcon, UnlockIcon, XpIcon } from "../components/RewardIcons";
 import type { Quest, Status, Tag, UserState } from "../types";
@@ -111,6 +111,22 @@ export default function Tasks({ tasks, user, actions, selected, onSelect, pointI
           </div>
         </div>
         <ul className="task-list">
+          {list.length === 0 && (
+            <li className="empty-note">
+              <p className="muted">{tr("条件に合うタスクはありません。", "No tasks match these filters.")}</p>
+              <button
+                onClick={() => {
+                  setQuery("");
+                  setTrader("");
+                  setMap("");
+                  setTag(0);
+                  setStatus("all");
+                }}
+              >
+                {tr("絞り込みを解除", "Clear filters")}
+              </button>
+            </li>
+          )}
           {list.map((t) => {
             const st = user.status[t.id] ?? "todo";
             const locked = st !== "done" && isLocked(t, done);
@@ -121,11 +137,11 @@ export default function Tasks({ tasks, user, actions, selected, onSelect, pointI
                   <TraderAvatar name={t.trader} size={48} />
                   <span className="main">
                     <span className="title">
-                      {locked && "🔒 "}
+                      {locked && <Icon name="lock" label={tr("未解放", "Locked")} />}
                       {t.title}
                     </span>
                     <span className="meta">
-                      {pointInfo[t.id] && "📍 "}
+                      {pointInfo[t.id] && <Icon name="pin" label={tr("地点あり", "Has map points")} />}
                       {t.trader}
                       {t.maps.length > 0 && ` · ${t.maps.slice(0, 2).join(", ")}${t.maps.length > 2 ? ` +${t.maps.length - 2}` : ""}`}
                     </span>
@@ -134,7 +150,7 @@ export default function Tasks({ tasks, user, actions, selected, onSelect, pointI
                       {prog && <span className="chip prog" title={tr("完了した目標の数", "Objectives done")}>{tr("目標", "Obj.")} {prog.done}/{prog.total}</span>}
                       {(user.task_tags[t.id] ?? []).map((id) => {
                         const g = user.tags.find((x) => x.id === id);
-                        return g ? <span key={id} className="chip" style={{ borderColor: g.color, color: g.color }}>{g.name}</span> : null;
+                        return g ? <span key={id} className="chip tag" style={{ ["--tag" as string]: g.color }}>{g.name}</span> : null;
                       })}
                     </span>
                   </span>
@@ -258,12 +274,12 @@ function Detail({
         <div className="map-buttons">
           {points && (
             <button className="map-btn accent" onClick={() => onShowOnMap(q.id)} title={tr("このタスクの地点を地図に表示", "Show this task's points on the map")}>
-              📍 {tr(`地図で見る(${points.count}件)`, `Show on map (${points.count})`)}
+              <Icon name="pin" /> {tr(`地図で見る(${points.count}件)`, `Show on map (${points.count})`)}
             </button>
           )}
           {q.maps.map((m) => (
             <button key={m} className="map-btn" onClick={() => actions.openMap(m)} title={tr("Wikiのインタラクティブマップを別ウィンドウで開く", "Open the wiki's interactive map in a new window")}>
-              🗺 {m}
+              <Icon name="map" /> {m}
             </button>
           ))}
         </div>
@@ -330,7 +346,7 @@ function Detail({
             <button
               key={g.id}
               className={`chip tagbtn ${on ? "on" : ""}`}
-              style={{ borderColor: g.color, color: on ? "#111" : g.color, background: on ? g.color : "transparent" }}
+              style={{ ["--tag" as string]: g.color }}
               onClick={() => actions.toggleTag(q.id, g.id)}
             >
               {g.name}

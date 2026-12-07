@@ -212,4 +212,10 @@ export interface MapData {
   points: TaskPoint[];
   stats: PointStats | null;
   last_error: string | null;
+  /** last error fetching the PvE task data */
+  pve_error: string | null;
 }
+
+/** progress profile: each keeps its own task states, progress, tags and raid log */
+export type Profile = "pvp" | "pve" | "season";
+export const PROFILES: Profile[] = ["pvp", "pve", "season"];

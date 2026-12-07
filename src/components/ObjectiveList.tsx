@@ -14,8 +14,8 @@ interface Props {
 }
 
 /**
- * Objectives with progress controls: a [−] n/N [+] counter when the objective has a quantity,
- * otherwise a large check button. Clicking the text of a check-type objective toggles it too.
+ * Objectives with a large check button each (quantities are shown as "×N", not counted).
+ * Clicking the text toggles the objective too.
  */
 export default function ObjectiveList({ objs, counts, onSet, showMaps = false, collapseDone = false }: Props) {
   const { lang, tr } = useI18n();
@@ -37,24 +37,22 @@ export default function ObjectiveList({ objs, counts, onSet, showMaps = false, c
       )}
       {objs.map((o) => {
         if (fold && isDone(o.key, o.target)) return null;
-        const n = Math.min(counts?.[o.key] ?? 0, o.target);
-        const done = n >= o.target;
-        const toggle = () => onSet(o.key, done ? 0 : 1);
+        const done = isDone(o.key, o.target);
+        // a check per objective: done stores the full count (partial counts from older versions read as not done)
+        const toggle = () => onSet(o.key, done ? 0 : o.target);
         return (
           <li key={o.key} className={done ? "obj-done" : ""}>
-            {o.target > 1 ? (
-              <span className="counter">
-                <button title={tr("1つ減らす", "One less")} disabled={n <= 0} onClick={() => onSet(o.key, n - 1)}>−</button>
-                <b>{n}/{o.target}</b>
-                <button title={tr("1つ増やす", "One more")} disabled={done} onClick={() => onSet(o.key, n + 1)}>+</button>
-              </span>
-            ) : (
-              <button className={`obj-check ${done ? "on" : ""}`} title={done ? tr("未完了に戻す", "Mark as not done") : tr("完了にする", "Mark as done")} onClick={toggle}>
-                {done ? "✓" : ""}
-              </button>
-            )}
-            <span className={`obj-text ${o.target === 1 ? "clickable" : ""}`} onClick={o.target === 1 ? toggle : undefined}>
+            <button
+              className={`obj-check ${done ? "on" : ""}`}
+              aria-pressed={done}
+              title={done ? tr("未完了に戻す", "Mark as not done") : tr("完了にする", "Mark as done")}
+              onClick={toggle}
+            >
+              {done ? "✓" : ""}
+            </button>
+            <span className="obj-text clickable" onClick={toggle}>
               <span className={`kind k-${o.kind}`}>{kindLabel(o.kind, lang)}</span> {o.text}
+              {o.target > 1 && <span className="obj-qty">×{o.target}</span>}
               {o.fir && <span className="chip fir">FIR</span>}
               {o.optional && <span className="chip">{tr("任意", "optional")}</span>}
               {showMaps && o.maps.map((m) => <span key={m} className="chip map">{m}</span>)}
